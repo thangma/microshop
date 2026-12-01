@@ -104,6 +104,10 @@ public sealed class OrderFlowFixture : IAsyncLifetime
         builder.Services.AddPaymentService(builder.Configuration);
 
         _app = builder.Build();
+        // A 500 that the test host answers as a bare problem document tells CI nothing; the developer
+        // page puts the exception and its stack into the body, which is the only part of a failed
+        // test a CI log keeps.
+        _app.UseDeveloperExceptionPage();
         _app.UseShopProblemDetails();
         _app.MapCatalogEndpoints();
         _app.MapCartEndpoints();
