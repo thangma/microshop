@@ -52,63 +52,46 @@ public static class WebBffEndpoints
         RouteGroupBuilder web = endpoints.MapGroup(_prefix);
 
         web.MapGet("/home", HomeAsync);
-        web.MapGet("/products", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Core,
-            "/api/v1/catalog/products",
-            context.RequestAborted));
-
         web.MapGet("/products/{id:guid}", ProductAsync);
-        web.MapGet("/search", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Search,
-            "/api/v1/search/products",
-            context.RequestAborted));
+
+        // Two parameters, so the lambda is a route handler and not a RequestDelegate: the IResult a
+        // pass-through returns has to reach the response.
+        web.MapGet("/products", (HttpContext context, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, "/api/v1/catalog/products", cancellationToken));
+
+        web.MapGet("/search", (HttpContext context, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Search, "/api/v1/search/products", cancellationToken));
 
         // Same prefix, second group: the cart and the orders need a customer token, browsing does not.
         RouteGroupBuilder customer = endpoints.MapGroup(_prefix).RequireAuthorization(ShopRoles.CustomerPolicy);
 
-        customer.MapGet("/cart", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Core,
-            "/api/v1/cart",
-            context.RequestAborted));
+        customer.MapGet("/cart", (HttpContext context, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(context, DownstreamExtensions.Core, "/api/v1/cart", cancellationToken));
 
-        customer.MapPut("/cart/items/{productId:guid}", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Core,
-            $"/api/v1/cart/items/{context.Request.RouteValues["productId"]}",
-            context.RequestAborted));
+        customer.MapPut("/cart/items/{productId:guid}", (HttpContext context, Guid productId, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, $"/api/v1/cart/items/{productId}", cancellationToken));
 
-        customer.MapDelete("/cart/items/{productId:guid}", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Core,
-            $"/api/v1/cart/items/{context.Request.RouteValues["productId"]}",
-            context.RequestAborted));
+        customer.MapDelete("/cart/items/{productId:guid}", (HttpContext context, Guid productId, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, $"/api/v1/cart/items/{productId}", cancellationToken));
 
-        customer.MapPost("/cart/discount", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Core,
-            "/api/v1/cart/discount",
-            context.RequestAborted));
+        customer.MapPost("/cart/discount", (HttpContext context, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, "/api/v1/cart/discount", cancellationToken));
 
-        customer.MapPost("/cart/checkout", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Core,
-            "/api/v1/cart/checkout",
-            context.RequestAborted));
+        customer.MapPost("/cart/checkout", (HttpContext context, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, "/api/v1/cart/checkout", cancellationToken));
 
-        customer.MapGet("/orders", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Core,
-            "/api/v1/orders",
-            context.RequestAborted));
+        customer.MapGet("/orders", (HttpContext context, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(context, DownstreamExtensions.Core, "/api/v1/orders", cancellationToken));
 
-        customer.MapGet("/orders/{id:guid}", context => DownstreamForwarding.ForwardAsync(
-            context,
-            DownstreamExtensions.Core,
-            $"/api/v1/orders/{context.Request.RouteValues["id"]}",
-            context.RequestAborted));
+        customer.MapGet("/orders/{id:guid}", (HttpContext context, Guid id, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, $"/api/v1/orders/{id}", cancellationToken));
 
         return endpoints;
     }
