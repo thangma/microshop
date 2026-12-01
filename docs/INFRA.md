@@ -1,0 +1,132 @@
+# Infrastructure (local Docker)
+
+Compose file: `deploy/docker-compose.yml`. Env template: `deploy/.env.example` (copy to `deploy/.env`).
+
+## 1. Dev modes
+
+- **Infra mode (daily work)**: `--profile core` (plus optional profiles) in Docker; .NET apps run from the IDE or `dotnet watch`. Apps use `localhost` URLs from `appsettings.Development.json`.
+- **Full mode**: add `--profile apps`; every app runs in a container, URLs use service names via environment overrides.
+
+Each app listens on the port from the table below in both modes (`ASPNETCORE_URLS=http://+:<port>`).
+
+## 2. Services, ports, profiles
+
+| Service | Image (pin exact tag; record below) | Host port | Profile | Healthcheck |
+|---|---|---|---|---|
+| postgres | `pgvector/pgvector` (PostgreSQL 17) | 5432 | core | `pg_isready -U postgres` |
+| redis | `redis` (7.x alpine) | 6379 | core | `redis-cli ping` |
+| rabbitmq | `rabbitmq` (4.x management) | 5672, 15672 | core | `rabbitmq-diagnostics -q ping` |
+| keycloak | `quay.io/keycloak/keycloak` (26.x) | 8180 (container 8080) | core | ready endpoint on management port 9000 (`KC_HEALTH_ENABLED=true`) |
+| opensearch | `opensearchproject/opensearch` | 9200 | search | cluster health green or yellow |
+| ollama | `ollama/ollama` | 11434 | ai | `ollama list` succeeds; init step pulls `nomic-embed-text` |
+| otel-collector | `otel/opentelemetry-collector-contrib` | 4317, 4318 | obs | collector health extension |
+| prometheus | `prom/prometheus` | 9090 | obs | `/-/ready` |
+| tempo | `grafana/tempo` | 3200 | obs | `/ready` |
+| loki | `grafana/loki` | 3100 | obs | `/ready` |
+| grafana | `grafana/grafana` | 3001 (container 3000) | obs | `/api/health` |
+| gateway | built from `src/Shop.Gateway` | 8080 | apps | `/health/ready` |
+| core | built from `src/Shop.Core` | 5100 | apps | `/health/ready` |
+| bff-web | built from `src/Shop.Bff.Web` | 5101 | apps | `/health/ready` |
+| bff-mobile | built from `src/Shop.Bff.Mobile` | 5102 | apps | `/health/ready` |
+| payment | built from `src/Shop.Services.Payment` | 5103 | apps | `/health/ready` |
+| search | built from `src/Shop.Services.Search` | 5104 | apps | `/health/ready` |
+| reco | built from `src/Shop.Services.Recommendation` | 5105 | apps | `/health/ready` |
+| storefront | built from `web/storefront` | 3000 | apps | HTTP 200 on `/` |
+
+Rules for the compose file
+- One user-defined network `shop-net`. Named volumes for postgres, rabbitmq, opensearch, ollama, grafana, prometheus, tempo, loki. `docker compose down -v` wipes everything.
+- Every service has a `healthcheck`; dependants use `depends_on: condition: service_healthy`. `docker compose up --wait` must succeed.
+- Resource limits (`mem_limit`) on OpenSearch (heap `-Xms512m -Xmx512m`, limit 1 GB), Keycloak (limit 768 MB), Ollama (limit configurable via env).
+- App Dockerfiles: multi-stage (`mcr.microsoft.com/dotnet/sdk:10.0` to `aspnet:10.0`), non-root user, `dotnet publish -c Release --no-restore`, no secrets baked in.
+- Keycloak image may lack `curl`; implement the healthcheck with bash `/dev/tcp` or the bundled tooling, and verify it works.
+
+Pinned tags (agent fills in during P1.1):
+
+```
+postgres:       TBD
+redis:          TBD
+rabbitmq:       TBD
+keycloak:       TBD
+opensearch:     TBD
+ollama:         TBD
+otel-collector: TBD
+prometheus:     TBD
+tempo:          TBD
+loki:           TBD
+grafana:        TBD
+```
+
+## 3. Environment variables (`deploy/.env.example`, dev values only)
+
+| Variable | Purpose |
+|---|---|
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | superuser for init |
+| `CORE_DB_PASSWORD`, `CATALOG_DB_PASSWORD`, `CART_DB_PASSWORD`, `ORDERING_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `RECO_DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD` | role passwords created by init |
+| `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_DEFAULT_VHOST=shop` | broker access |
+| `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Keycloak admin |
+| `GRAFANA_ADMIN_PASSWORD` | Grafana admin |
+
+Application settings (environment names use `__`):
+
+| Setting | Meaning | Host default | Container value |
+|---|---|---|---|
+| `ConnectionStrings__Catalog/Cart/Ordering` | module connection, own role | `localhost:5432` | `postgres:5432` |
+| `ConnectionStrings__Messaging` | Wolverine background agents (role `core_app`) | same | same |
+| `ConnectionStrings__Payment`, `__Reco` | service DBs | same | same |
+| `Rabbit__Host/Port/VirtualHost/User/Password` | broker | `localhost`, 5672, `shop` | `rabbitmq` |
+| `Redis__ConnectionString` | cache | `localhost:6379` | `redis:6379` |
+| `Auth__MetadataAddress` | OIDC discovery URL | `http://localhost:8180/realms/shop/.well-known/openid-configuration` | `http://keycloak:8080/realms/shop/.well-known/openid-configuration` |
+| `Auth__ValidIssuer` | expected `iss` | `http://localhost:8180/realms/shop` | same as host |
+| `Auth__Audience` | expected `aud` | `shop-api` | `shop-api` |
+| `OpenSearch__Url` | search backend | `http://localhost:9200` | `http://opensearch:9200` |
+| `Embeddings__Provider` | `ollama` or `fake` | `fake` | `ollama` when profile `ai` is up |
+| `Ollama__Url`, `Ollama__EmbeddingModel` | embeddings | `http://localhost:11434`, `nomic-embed-text` | `http://ollama:11434` |
+| `Otel__Endpoint` | OTLP gRPC | `http://localhost:4317` | `http://otel-collector:4317` |
+| `Services__Core/Search/Reco/BffWeb/BffMobile` | downstream base URLs | `http://localhost:<port>` | `http://<service>:<port>` |
+
+## 4. PostgreSQL init (`deploy/postgres/init/01-init.sh`)
+
+A shell script (not plain SQL, so it can read env vars) executed by the image on first start. It creates:
+- databases `shop` and `keycloak`,
+- extension `vector` in `shop`,
+- schemas `catalog`, `cart`, `ordering`, `payment`, `reco`, `wolverine_core`, `wolverine_payment`, `wolverine_reco`,
+- roles `core_app`, `catalog_app`, `cart_app`, `ordering_app`, `payment_app`, `reco_app`, `keycloak_app`, each with `LOGIN` and a password from env,
+- grants: a module role has full rights on its own schema and on `wolverine_core` (module roles) / its service's wolverine schema; nothing on other schemas. `core_app` owns `wolverine_core`.
+
+Verification: connecting as `catalog_app` and selecting from `cart.carts` must fail with permission denied.
+
+## 5. Keycloak realm (`deploy/keycloak/shop-realm.json`, imported on start)
+
+- Realm `shop`. Access token lifespan 15 minutes.
+- Realm roles: `customer`, `admin`.
+- Client `shop-web`: public, standard flow with PKCE (S256), redirect `http://localhost:3000/*`, web origin `http://localhost:3000`.
+- Client `shop-cli`: public, direct access grants enabled. **Dev and test only** (used by `scripts/get-token.sh` and E2E).
+- Both clients have an audience mapper adding `shop-api` to access tokens, and a role mapper exposing realm roles as `roles` claim.
+- Users (dev only): `alice` / `alice` with `customer`; `admin` / `admin` with `admin` and `customer`.
+- Start command: `start-dev --import-realm` with realm file mounted into `/opt/keycloak/data/import`. Hostname set so that issuer is `http://localhost:8180/realms/shop` (verify the exact hostname options for Keycloak 26 in its docs, including backchannel dynamic so containers can still reach it internally).
+
+**Issuer gotcha:** inside containers the app fetches OIDC metadata from `keycloak:8080` but tokens carry the issuer `localhost:8180`. In JWT bearer setup use `MetadataAddress` for discovery and set `TokenValidationParameters.ValidIssuer` explicitly. `RequireHttpsMetadata=false` in dev only.
+
+## 6. Observability pipeline (profile `obs`)
+
+Apps send OTLP to `otel-collector`. Collector exports traces to Tempo, metrics to Prometheus (via its exporter endpoint that Prometheus scrapes), logs to Loki. Grafana is provisioned from files (datasources for Prometheus, Tempo, Loki; trace-to-logs link by `trace_id`; dashboards in `deploy/grafana/provisioning/dashboards`). Required dashboards: request rate/errors/duration per service, outbox backlog, RabbitMQ queue depth and DLQ depth.
+
+## 7. Resource budget (approximate)
+
+| Setup | RAM for Docker |
+|---|---|
+| `core` only | about 1.5 GB |
+| `core` + `apps` | about 3 GB |
+| + `obs` | + about 1 GB |
+| + `search` | + about 1.5 GB |
+| + `ai` | + about 3 GB |
+
+Minimal mode for small machines: `core` + `apps`, `Embeddings__Provider=fake`, search falls back to PostgreSQL full-text search only if `Search__Backend=postgres` is set (implement this switch in Phase 6 so the demo works without OpenSearch).
+
+## 8. Known gotchas
+
+- OpenSearch on Linux needs `vm.max_map_count=262144` on the host; document in README and detect in the compose helper script.
+- On macOS, Docker Desktop gives containers no GPU; Ollama is much faster run natively on the host (`Ollama__Url=http://host.docker.internal:11434` from containers).
+- Keycloak takes tens of seconds to become ready; healthcheck needs a generous `start_period`.
+- RabbitMQ queue type cannot be changed after creation; delete the volume if topology changes.
+- Never use `latest` tags.

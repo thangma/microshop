@@ -1,0 +1,145 @@
+# Plan
+
+Work top to bottom. A phase is closed only when its **Gate** passes (`./scripts/verify.sh --phase <n>`). Tick tasks as you finish them. **BLOCKER** items must be escalated, everything else follows the rule in AGENTS.md about ambiguity.
+
+Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
+
+---
+
+## Phase 0 - Foundation and guardrails
+
+- [ ] **P0.1 Solution skeleton.** `Shop.sln`, `global.json` (.NET 10 SDK), `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `.gitignore`, `.dockerignore`, short `README.md`. Create every project listed in AGENTS.md layout as an empty compiling project with the correct references (CONVENTIONS section 3 and 4), plus `Shop.Core` minimal host returning 200 on `/health/live`.
+  Verify: `dotnet build Shop.sln -warnaserror`
+- [ ] **P0.2 BuildingBlocks.** `AddShopTelemetry`, `AddShopAuth` (JWT bearer with separate metadata address and valid issuer, role policies `admin` and `customer`), `AddShopMessaging` (Wolverine + RabbitMQ + PostgreSQL outbox/inbox, options validated on start), `AddShopProblemDetails`, `MapShopHealth`. Unit tests for options binding and validation failures.
+  Verify: `dotnet test --filter "Category=Unit"`
+- [ ] **P0.3 Architecture tests.** `tests/Shop.ArchitectureTests` implementing every rule in CONVENTIONS section 4, including the banned-package rule. Prove a forbidden reference fails the test (document how in a code comment, do not commit the violation).
+  Verify: `dotnet test tests/Shop.ArchitectureTests`
+- [ ] **P0.4 Verification scripts.** `scripts/verify.sh`, `scripts/get-token.sh`, `scripts/smoke.sh` (stub that prints "not implemented before phase 5" and exits 0 until P5), following TESTING.md sections 1 to 3, including `verify-status.json`.
+  Verify: `./scripts/verify.sh --gate A --phase 0` exits 0 and writes `verify-status.json`
+
+**Gate 0:** Gate A green on the empty skeleton.
+
+---
+
+## Phase 1 - Infrastructure (profile `core`)
+
+- [ ] **P1.1 Compose file and env.** `deploy/docker-compose.yml` with profiles from INFRA.md, network, volumes, healthchecks, `deploy/.env.example`. Fill in pinned image tags in `docs/INFRA.md`. Start with profile `core` services only; others may be stubbed behind their profiles and finished in later phases.
+  Verify: `docker compose -f deploy/docker-compose.yml --profile core config -q`
+- [ ] **P1.2 PostgreSQL init.** `deploy/postgres/init/01-init.sh` per INFRA section 4.
+  Verify: after `up --wait`, `psql` as `catalog_app` can read `catalog` tables and gets permission denied on `cart.*` (scenario S10).
+- [ ] **P1.3 Keycloak realm.** `deploy/keycloak/shop-realm.json` per INFRA section 5, working healthcheck.
+  Verify: `./scripts/get-token.sh alice` prints a JWT whose `iss` is `http://localhost:8180/realms/shop`, `aud` contains `shop-api`, `roles` contains `customer`; same for `admin` with role `admin`.
+- [ ] **P1.4 RabbitMQ.** vhost `shop` and credentials from env; management UI reachable.
+  Verify: `curl -u <user>:<pass> http://localhost:15672/api/vhosts` lists `shop`.
+
+**Gate 1:** `docker compose --profile core up -d --wait` succeeds from a clean volume state, and all four Verify checks pass.
+
+---
+
+## Phase 2 - Core host and Catalog
+
+- [ ] **P2.1 Core host wiring.** `Shop.Core` hosts modules, applies BuildingBlocks, adds the `migrate` and `seed` commands. Module registration pattern in place with an empty Catalog module.
+  Verify: `dotnet run --project src/Shop.Core -- migrate` succeeds against `core` profile.
+- [ ] **P2.2 Catalog persistence and API.** Entities, EF Core migrations, endpoints from CONTRACTS section 2 (Catalog), admin-only writes, Problem Details errors, Redis read cache with eviction on update.
+  Verify: integration tests for each endpoint including 401/403/404 paths.
+- [ ] **P2.3 Catalog publishes events.** `ProductUpserted` / `ProductDeleted` via the transactional outbox, with `Version` incrementing. Contract snapshot tests for the message shapes.
+  Verify: integration test: creating a product results in a message in a test queue bound to `shop.events`, and no message when the transaction rolls back.
+- [ ] **P2.4 Seed.** `seed` command per CONTRACTS section 3.
+  Verify: running `seed` twice yields 20 products and 20 distinct published upserts for the first run.
+
+**Gate 2:** `./scripts/verify.sh --phase 2` green.
+
+---
+
+## Phase 3 - Cart
+
+- [ ] **P3.1 Cart persistence and API.** Tables, endpoints from CONTRACTS (Cart), `ICatalogQueries` in `Shop.Modules.Catalog.PublicApi` used for price lookup, discount calculation (`WELCOME10`, `SAVE50K`) with unit tests covering boundaries (subtotal 299,999 and 300,000 for `SAVE50K`).
+  Verify: unit tests for discount rules; integration tests for add/update/remove/discount.
+- [ ] **P3.2 Checkout.** Idempotent `POST /cart/checkout`: re-price from Catalog, set cart `CheckingOut`, store idempotency key, publish `CheckoutRequested` via outbox, return 202 with `orderId`.
+  Verify: integration tests: S5 (same key twice), empty cart returns 422, modification during `CheckingOut` returns 409.
+- [ ] **P3.3 Cart reacts to order outcome.** Handle `OrderConfirmed` (clear) and `OrderCancelled` (reopen), idempotent.
+  Verify: integration tests with replayed messages.
+
+**Gate 3:** `./scripts/verify.sh --phase 3` green.
+
+---
+
+## Phase 4 - Ordering, Payment mock and the saga (the core learning)
+
+- [ ] **P4.1 Messages.** Add all messages from CONTRACTS section 1 to `Shop.Messages`, with snapshot tests.
+  Verify: contract tests pass.
+- [ ] **P4.2 Catalog stock reservation.** Handlers for `ReserveStock` (all-or-nothing), `ReleaseStock`, `OrderConfirmed`; reservation table with unique `(order_id, product_id)`; admin stock endpoint.
+  Verify: unit + integration tests including replay of each message.
+- [ ] **P4.3 Payment service.** `Shop.Services.Payment` with `AuthorizePayment`, `VoidPayment`, mock behavior endpoints, own schema and outbox. Dockerfile.
+  Verify: integration tests for each mock mode.
+- [ ] **P4.4 Ordering and saga.** Order aggregate and saga exactly as ARCHITECTURE section 7 (states, 120 s payment timeout, 300 s saga timeout, void on late authorization). Order read endpoints. Make timeouts configurable so tests can use seconds.
+  Verify: saga unit tests for every transition row; integration tests S1, S2, S3, S4, S6.
+- [ ] **P4.5 Failure resilience.** Scenario S7 (broker outage during checkout) as an integration or E2E test.
+  Verify: S7 passes.
+
+**Gate 4:** `./scripts/verify.sh --phase 4` green, with S1 to S7 passing.
+
+---
+
+## Phase 5 - Gateway and BFFs
+
+- [ ] **P5.1 BFF Web and BFF Mobile.** Endpoints per CONTRACTS (BFF sections), typed `HttpClient` with resilience (timeout, retry, circuit breaker), token forwarding, graceful degradation when Recommendation is down.
+  Verify: integration tests with stubbed downstreams, including the degradation case.
+- [ ] **P5.2 Gateway.** YARP routes `/bff/web/**` and `/bff/mobile/**`, JWT validation, rate limiting (fixed window per client), correlation header passthrough.
+  Verify: tests: 401 without token, 429 after exceeding limit, routing to the right BFF.
+- [ ] **P5.3 Containers for apps.** Dockerfiles and compose profile `apps` for gateway, core, bffs, payment.
+  Verify: `docker compose --profile core --profile apps up -d --build --wait` is healthy.
+- [ ] **P5.4 Smoke script.** Implement `scripts/smoke.sh` per TESTING section 6 and the E2E project for S1, S2, S9.
+  Verify: `./scripts/smoke.sh` exits 0.
+
+**Gate 5:** `./scripts/verify.sh --phase 5` green (Gate B includes the smoke test).
+
+---
+
+## Phase 6 - Search and Recommendation
+
+- [ ] **P6.1 Search service.** Consume `ProductUpserted`/`ProductDeleted` (ignore stale `Version`), index into OpenSearch `products`, query endpoint, plus `Search__Backend=postgres` fallback using PostgreSQL full-text search.
+  Verify: integration test with OpenSearch container: S8 search part (within 5 s).
+- [ ] **P6.2 Recommendation service.** `IEmbeddingProvider` with `ollama` and deterministic `fake` implementations, pgvector storage, consume product and `OrderConfirmed` events, similarity endpoint.
+  Verify: integration tests with the `fake` provider; manual note in PROGRESS for the Ollama path.
+- [ ] **P6.3 Compose profiles `search` and `ai`.** Including Ollama model pull step and `vm.max_map_count` note.
+  Verify: `up --wait` with `--profile search --profile ai` succeeds; S8 passes through the gateway.
+
+**Gate 6:** `./scripts/verify.sh --phase 6` green.
+
+---
+
+## Phase 7 - Observability
+
+- [ ] **P7.1 Collector and backends.** otel-collector, Prometheus, Tempo, Loki, Grafana provisioned from files.
+  Verify: `up --wait --profile obs` healthy; Grafana datasources report OK via API.
+- [ ] **P7.2 Instrumentation completeness.** Traces cross HTTP and RabbitMQ (checkout trace contains gateway, bff-web, core, payment spans); logs carry `trace_id`; Wolverine and RabbitMQ metrics exported.
+  Verify: smoke run, then query Tempo for the trace id: spans from gateway, core and payment present.
+- [ ] **P7.3 Dashboards.** Provisioned dashboards per INFRA section 6.
+  Verify: dashboards load via the Grafana API and show data after a smoke run.
+
+**Gate 7:** `./scripts/verify.sh --phase 7` green, including the Tempo check.
+
+---
+
+## Phase 8 - Storefront (Next.js, minimal)
+
+- [ ] **P8.1 Storefront app.** `web/storefront` with Auth.js using Keycloak client `shop-web` (PKCE), pages: home, product detail with recommendations, search, cart, checkout with order status polling, orders list. Talks only to the gateway.
+  Verify: `npm run build` and `npm run lint` pass.
+- [ ] **P8.2 Browser E2E.** One Playwright test: log in as alice, add product, checkout, see order `Confirmed`.
+  Verify: Playwright run passes against the full stack.
+- [ ] **P8.3 Compose.** `storefront` service in profile `apps`.
+  Verify: `http://localhost:3000` returns 200 in full mode.
+
+**Gate 8:** `./scripts/verify.sh --phase 8` green.
+
+---
+
+## Phase 9 - Hardening and handover
+
+- [ ] **P9.1 Resilience review.** Confirm retry/dead-letter policy, bounded retries, DLQ visible in dashboards; add a runbook section "how to replay a dead-lettered message".
+- [ ] **P9.2 Documentation.** `README.md` (quick start for infra mode and full mode, URLs and dev credentials, minimal mode for small machines), `docs/RUNBOOK.md` (troubleshooting from INFRA gotchas), `docs/DECISIONS.md` (ADR-lite for deviations recorded in QUESTIONS.md).
+- [ ] **P9.3 Clean-room run.** From a fresh clone: `cp deploy/.env.example deploy/.env`, full stack up with all profiles, `./scripts/verify.sh` green, then `down -v`.
+  Verify: the run above, with `verify-status.json` verdict `pass`.
+
+**Gate 9 (final):** clean-room run green and all scenarios S1 to S10 pass.

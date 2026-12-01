@@ -1,0 +1,80 @@
+# Testing and verification
+
+Two gates decide whether work is done. Both are run by `./scripts/verify.sh`.
+
+## 1. Gate A: static and in-process
+
+Must all pass:
+1. `dotnet restore` and `dotnet build Shop.sln -warnaserror`
+2. `dotnet format Shop.sln --verify-no-changes`
+3. `dotnet test Shop.sln --filter "Category!=E2E"` (unit, integration with Testcontainers, architecture)
+4. Banned-package check: `Directory.Packages.props` and all `*.csproj` contain none of `MassTransit`, `MediatR`, `AutoMapper`, `FluentAssertions` (8+).
+5. `docker compose -f deploy/docker-compose.yml config -q` for every profile combination.
+6. No file named `.env` is tracked by git.
+
+## 2. Gate B: runtime
+
+1. Start the profiles required by the current phase with `up -d --wait`; every container must become healthy within 5 minutes.
+2. Each running .NET app answers `GET /health/ready` with 200.
+3. Phase-specific checks listed in `docs/PLAN.md` (before Phase 5), then `./scripts/smoke.sh` (from Phase 5 on).
+4. RabbitMQ management API: no queue whose name ends with a dead-letter suffix has messages, unless the current scenario intentionally produced them and cleaned up.
+5. After Phase 7: a Tempo query for the smoke-test trace id returns spans from at least gateway, core, payment.
+
+## 3. `scripts/verify.sh` contract
+
+- Usage: `./scripts/verify.sh [--gate A|B] [--phase N]`. Without flags: both gates for the highest phase marked in progress.
+- Runs checks in order, continues after a failure to collect all failures, exits non-zero if anything failed.
+- Writes `verify-status.json` in the repo root (git-ignored):
+
+```json
+{
+  "timestamp": "2026-12-01T10:00:00Z",
+  "phase": 4,
+  "gateA": { "passed": true, "failures": [] },
+  "gateB": { "passed": false, "failures": ["bff-web /health/ready returned 503"] },
+  "verdict": "fail"
+}
+```
+
+- `verdict` is `pass` only if both gates passed. Supervisors read this file; never write it by hand.
+
+## 4. Test levels
+
+| Level | Scope | Tools |
+|---|---|---|
+| Unit | domain logic: discount calculation, saga transitions, stock reservation rules | xUnit, Shouldly |
+| Architecture | rules from CONVENTIONS section 4 | NetArchTest.Rules |
+| Integration | one module or service with real PostgreSQL, RabbitMQ (and Redis, OpenSearch where used) | Testcontainers |
+| Contract | each message round-trips through the serializer; snapshot of JSON shape per message in `tests/Shop.Messages.Tests/snapshots` | xUnit, Shouldly |
+| E2E | full stack through the gateway | `Shop.E2E` (xUnit, category `E2E`) and `scripts/smoke.sh` |
+
+The architecture tests need a negative proof: a test (or documented one-off check) that adding a forbidden project reference makes them fail.
+
+## 5. Required scenarios (E2E and/or integration)
+
+| ID | Scenario | Expected result |
+|---|---|---|
+| S1 | Happy path: add item, checkout, payment mock in `success` | Order reaches `Confirmed`; stock decreased; cart empty; `OrderConfirmed` consumed by Catalog, Cart, Recommendation |
+| S2 | Payment mock in `fail` | Order `Cancelled` with `PaymentFailed`; stock back to previous value; cart reopened |
+| S3 | Payment mock in `timeout` | After 120 s order `Cancelled` with `PaymentTimeout`; stock released; late `PaymentAuthorized` (if mode flips) causes `VoidPayment` |
+| S4 | Requested quantity above stock | Order `Cancelled` with `OutOfStock`; no reservation rows remain |
+| S5 | Same `Idempotency-Key` sent twice | Same `orderId`, exactly one order, one reservation set |
+| S6 | Same `CheckoutRequested` delivered twice (replay) | One order, no error, no duplicate side effects |
+| S7 | RabbitMQ stopped during checkout, started again | Outbox delivers after restart; order completes; no message lost |
+| S8 | Product created via admin API | Appears in Search within 5 s; recommendation endpoint returns neighbors once embedded |
+| S9 | Unauthenticated or wrong-role calls | 401 or 403 as declared in CONTRACTS |
+| S10 | Module role isolation | `catalog_app` cannot read `cart.*` (permission denied) |
+
+Use short polling with a timeout (for example 20 s, 250 ms interval), never fixed sleeps.
+
+## 6. Smoke script (`scripts/smoke.sh`, Phase 5 onward)
+
+1. Obtain tokens for `alice` and `admin` from Keycloak via `scripts/get-token.sh`.
+2. Through the gateway only: admin creates a product; alice lists products, adds it to the cart, applies `WELCOME10`, checks out with an `Idempotency-Key`.
+3. Poll `GET /bff/web/orders/{id}` until `Confirmed` (tolerate 404 for the first seconds).
+4. Switch payment mock to `fail`, repeat, expect `Cancelled`; switch back to `success`.
+5. Print each step with PASS/FAIL, exit non-zero on first failure, restore mock mode in a trap.
+
+## 7. Evidence
+
+For each completed task the progress line in `docs/PROGRESS.md` must include the verify command and its result (pass, or the number of tests passed). For phase gates, attach the content of `verify-status.json`.

@@ -1,0 +1,137 @@
+# Architecture
+
+Target: a local, Docker-based learning demo. Not production hardening.
+
+## 1. Goals and non-goals
+
+**Goals**
+- Show a 2026 pragmatic architecture: modular monolith core, a few extracted services, BFFs, async messaging.
+- Practice the hard parts: transactional outbox, idempotent consumers, saga with compensation, observability across HTTP and messaging.
+- Every external dependency has an on-premise stand-in.
+
+**Non-goals**
+- Kubernetes, multi-region, real payment providers, a native mobile app UI (only the Mobile BFF API exists), multi-tenancy, CQRS/event sourcing.
+
+## 2. Context
+
+```
+ Browser (Next.js :3000)         Mobile client (out of scope, API only)
+          |                                  |
+          +----------------+-----------------+
+                           v
+                  [ YARP gateway :8080 ] -- validates JWT --> [ Keycloak :8180 ]
+                     |               |
+              /bff/web/**      /bff/mobile/**
+                     v               v
+                [ BFF Web ]     [ BFF Mobile ]
+                     |               |
+                     +-------+-------+     HTTP, bearer token forwarded
+          +------------------+------------------------+
+          v                  v                        v
+  [ Core :5100 ]        [ Search :5104 ]      [ Recommendation :5105 ]
+  Catalog | Cart | Ordering     |                      |
+   PostgreSQL (3 schemas)   OpenSearch           pgvector + Ollama
+   Redis (read cache)          ^                      ^
+          |                    |                      |
+          +------> [ RabbitMQ  exchange shop.events ] +
+                         ^            |
+                         |            v
+                    [ Payment :5103 (mock gateway) ]
+```
+
+## 3. Components
+
+| Component | Project | Tech | Responsibility |
+|---|---|---|---|
+| Gateway | `Shop.Gateway` | YARP | Single entry point, JWT validation, rate limiting, routes `/bff/web/**` and `/bff/mobile/**`. No business logic. |
+| BFF Web | `Shop.Bff.Web` | ASP.NET Core minimal API | Aggregates data for the storefront (home, product page). |
+| BFF Mobile | `Shop.Bff.Mobile` | ASP.NET Core minimal API | Same data, trimmed payloads. |
+| Core | `Shop.Core` + `Shop.Modules.*` | ASP.NET Core, EF Core, Wolverine | Catalog, Cart, Ordering modules in one process. |
+| Payment | `Shop.Services.Payment` | ASP.NET Core, Wolverine | Mock payment gateway with controllable behavior. |
+| Search | `Shop.Services.Search` | ASP.NET Core, OpenSearch client | Indexes products from events, serves queries. |
+| Recommendation | `Shop.Services.Recommendation` | ASP.NET Core, pgvector, Ollama | Similar-product recommendations from embeddings. |
+| Keycloak | container | OIDC | Identity provider, realm `shop`. |
+| RabbitMQ | container | AMQP | Event and command transport. |
+| PostgreSQL | container (`pgvector/pgvector`) | SQL | One server, separate databases and schemas. |
+| Redis | container | cache | Read cache only (see 5). |
+
+## 4. Modules in Core
+
+**Catalog** - products, stock, reservations.
+- Tables: `catalog.products`, `catalog.stock(product_id, on_hand)`, `catalog.reservations(order_id, product_id, quantity, state)` with unique `(order_id, product_id)`; `state` is `Reserved | Committed | Released`.
+- Publishes: `ProductUpserted`, `ProductDeleted`, `StockReserved`, `StockReservationFailed`, `StockReleased`.
+- Handles: `ReserveStock`, `ReleaseStock`, `OrderConfirmed` (reservation becomes `Committed` and `on_hand` decreases).
+- Exposes sync query interface `ICatalogQueries` in `Shop.Modules.Catalog.PublicApi` (used by Cart).
+- Redis caches product-by-id reads (TTL 5 min, evicted on update).
+
+**Cart** - carts, discounts, checkout.
+- Tables: `cart.carts`, `cart.cart_items`, `cart.discount_codes`, `cart.idempotency_keys`.
+- Carts live in PostgreSQL (not Redis) so that the checkout outbox write is atomic with the cart state change. Redis may cache cart reads.
+- Cart status: `Open | CheckingOut`. A `CheckingOut` cart rejects modifications.
+- Seed discount codes: `WELCOME10` (10 percent off), `SAVE50K` (50,000 VND off when subtotal is at least 300,000 VND). Currency is VND everywhere.
+- Re-prices every line from Catalog at checkout; the total in `CheckoutRequested` is authoritative.
+- Publishes `CheckoutRequested`. Handles `OrderConfirmed` (clear cart) and `OrderCancelled` (reopen cart).
+
+**Ordering** - order aggregate and the saga.
+- Tables: `ordering.orders`, `ordering.order_lines`, saga state in the Wolverine saga storage.
+- Order status: `Pending | Confirmed | Cancelled` plus `CancelReason`.
+- Handles `CheckoutRequested` (creates the order using the supplied `OrderId`, starts the saga).
+
+## 5. Data ownership
+
+| Owner | Store | Notes |
+|---|---|---|
+| Catalog | schema `catalog`, role `catalog_app` | Redis key prefix `catalog:` |
+| Cart | schema `cart`, role `cart_app` | Redis key prefix `cart:` (read cache only) |
+| Ordering | schema `ordering`, role `ordering_app` | |
+| Core messaging | schema `wolverine_core` | Outbox/inbox/saga tables, granted to the three module roles |
+| Payment | schema `payment`, role `payment_app`; schema `wolverine_payment` | |
+| Recommendation | schema `reco`, role `reco_app`; schema `wolverine_reco` | pgvector extension |
+| Search | OpenSearch index `products` | |
+| Keycloak | database `keycloak` | |
+
+All schemas live in database `shop` except Keycloak's. Each module connects with its own role that only has rights on its own schema (plus the messaging schema). A boundary violation then fails at the database, not just in review.
+
+## 6. Communication rules
+
+1. Synchronous HTTP only along: client, gateway, BFF, then Core/Search/Recommendation.
+2. Inside Core, a module may call another module synchronously only through its `*.PublicApi` project, and only for queries.
+3. Everything else is an async message over RabbitMQ, **even between modules in the same process**. This is deliberate: one code path, real at-least-once practice, and extraction later is a deployment change.
+4. Every publish happens through the Wolverine transactional outbox, in the same database transaction as the state change.
+5. Handlers are idempotent (inbox de-duplication plus natural keys, see CONVENTIONS).
+
+## 7. Order saga (orchestrated by Ordering)
+
+| Saga state | Input | Action | Next state |
+|---|---|---|---|
+| (start) | `CheckoutRequested` | create order `Pending`, send `ReserveStock` | AwaitingStock |
+| AwaitingStock | `StockReserved` | send `AuthorizePayment`, schedule timeout 120 s | AwaitingPayment |
+| AwaitingStock | `StockReservationFailed` | publish `OrderCancelled(OutOfStock)` | Done (Cancelled) |
+| AwaitingPayment | `PaymentAuthorized` | publish `OrderConfirmed` | Done (Confirmed) |
+| AwaitingPayment | `PaymentFailed` | send `ReleaseStock` | Releasing (reason `PaymentFailed`) |
+| AwaitingPayment | timeout | send `ReleaseStock` | Releasing (reason `PaymentTimeout`) |
+| Releasing | `StockReleased` | publish `OrderCancelled(reason)` | Done (Cancelled) |
+| Releasing or Done | late `PaymentAuthorized` | send `VoidPayment` | unchanged |
+| any | duplicate of an already handled message | ignore | unchanged |
+
+Overall saga timeout: 300 s, after which a stuck order is cancelled with reason `SagaTimeout` and stock released.
+
+## 8. Authentication and authorization
+
+- Keycloak realm `shop`, issuer `http://localhost:8180/realms/shop`. Details in `docs/INFRA.md`.
+- Gateway validates the JWT (audience `shop-api`) and forwards the bearer token. BFFs, Core and services validate again (defense in depth, same shared setup from `Shop.BuildingBlocks`).
+- Roles: `customer` (default), `admin` (product management, payment mock control).
+- Customer identity is the token `sub` claim. Never accept a customer id from the request body.
+
+## 9. Extraction path (why the boundaries matter)
+
+To move a module (for example Catalog) out of Core: new host project, new database/schema owner, replace its `PublicApi` calls by an HTTP client with the same interface, change message routing config. Handlers, contracts and tests do not change. If that is not true, a boundary rule was broken.
+
+## 10. Key decisions
+
+- **Modular monolith first**: small team, one deployable, strict internal boundaries, extract only on evidence.
+- **Wolverine on RabbitMQ**: MIT-licensed, has transactional outbox, inbox and saga support. MassTransit and MediatR are excluded because of commercial licensing.
+- **PostgreSQL roles per module**: cheap, real boundary enforcement.
+- **Cart in PostgreSQL**: atomic outbox beats the speed of Redis for a checkout flow.
+- **Keycloak**: OIDC standard, so moving to any other OIDC provider only changes configuration.
+- **Mock payment with fault injection**: the learning value is in failures, not the happy path.
