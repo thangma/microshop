@@ -10,6 +10,7 @@ namespace Shop.Modules.Ordering.Tests;
 
 /// <summary>TEMPORARY: probes the deadline columns the sweep reads. Deleted before the PR.</summary>
 [Trait("Category", "Diagnosis")]
+[Collection(OrderFlowGroup.Name)]
 public sealed class Diagnosis(OrderFlowFixture fixture) : IAsyncLifetime
 {
     public Task InitializeAsync() => Task.CompletedTask;
