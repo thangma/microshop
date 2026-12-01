@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Wolverine;
+using Wolverine.Runtime;
 using Npgsql;
 using Shop.Messages.Cart;
 using Shop.Modules.Ordering.Data;
