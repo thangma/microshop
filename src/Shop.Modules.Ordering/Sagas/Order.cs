@@ -9,7 +9,7 @@ using Wolverine.Persistence.Sagas;
 namespace Shop.Modules.Ordering.Sagas;
 
 /// <summary>Where an order is in the workflow of docs/ARCHITECTURE.md section 7.</summary>
-internal enum OrderSagaState
+public enum OrderSagaState
 {
     AwaitingStock,
 
