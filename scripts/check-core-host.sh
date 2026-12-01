@@ -74,6 +74,18 @@ else
     bad "wolverine_core has no tables after migrate (got '${tables:-<empty>}')"
 fi
 
+# The Catalog module owns catalog.products/catalog.stock, created by its own migration: this is
+# what proves the module was really registered with the host and not only with the test fixture.
+catalog_tables=$(docker compose --env-file "$ENV_FILE" -f deploy/docker-compose.yml exec -T postgres \
+    psql -U "${POSTGRES_USER:-postgres}" -d shop -tAc \
+    "select count(*) from information_schema.tables where table_schema = 'catalog' and table_name in ('products', 'stock', '__ef_migrations')" 2>/dev/null)
+catalog_tables=${catalog_tables//[[:space:]]/}
+if [[ "${catalog_tables:-0}" == "3" ]]; then
+    ok 'migrate created catalog.products, catalog.stock and the EF history table'
+else
+    bad "catalog schema is missing tables after migrate (found ${catalog_tables:-0} of 3)"
+fi
+
 # --- the running host --------------------------------------------------------------------
 
 publish_dir="$ARTIFACTS/core-host"
@@ -129,8 +141,9 @@ if [[ $failures -ne 0 ]]; then
     # so the annotation published by infra.yml carries the reason without the action logs.
     for excerpt in "$migrate_log" "$host_log" "$ARTIFACTS/core-publish.log"; do
         [[ -s "$excerpt" ]] || continue
-        printf '\n---- %s (first 12 lines)\n' "${excerpt#"$ROOT/"}"
-        head -n 12 "$excerpt" | cut -c1-400 | sed 's/^/   | /'
+        printf '\n---- %s\n' "${excerpt#"$ROOT/"}"
+        grep -m 8 -E 'Unhandled exception|Exception:|fail:|error [A-Z]+[0-9]+' "$excerpt" |
+            cut -c1-400 | sed 's/^/   | /'
     done
     printf '\n%d core host check(s) failed\n' "$failures" >&2
     exit 1

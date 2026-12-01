@@ -44,3 +44,15 @@
 
 **Consequence for Gate B.** Application containers only exist from Phase 5 (the `apps` compose profile), so `B2` (`/health/ready` on every app) is skipped with a reason before that and the Core host itself is covered by `B6`, which runs `migrate` twice against the dev stack and then starts the host and probes both health endpoints.
 
+## Q6 - Catalog persistence details P2.2 had to decide
+
+**Decision.** The product representation is `{ id, sku, name, description, category, price, currency, version, onHand, createdAt, updatedAt }`; `PUT /products/{id}` cannot change the SKU (a duplicate SKU is `409 duplicate-sku`, an unknown id `404 product-not-found`, a bad body `400 invalid-request` with an `errors` object, paging mistakes `400 invalid-paging`); `PUT /products/{id}/stock` answers `204`. Stock lives in `catalog.stock(product_id, on_hand)` as `docs/ARCHITECTURE.md` section 4 says, next to `catalog.products`. Timestamps are `timestamptz` (`created_at`, `updated_at`), money is `numeric(18,2)` with `currency` defaulting to `VND`, ids are `Guid.CreateVersion7()`.
+
+**Alternatives.** Returning the raw entity (leaks the schema), a separate `ProductStock` endpoint, `200` with the product for the stock update, storing stock as a column on `products`.
+
+**Reason.** `docs/CONTRACTS.md` section 2 names the routes and the admin/public split but not the product body, so the shape above is the smallest set that the Cart and Search contracts later need (`productId`, `sku`, `name`, `price`, `currency`, plus `onHand` for the stock endpoint). Keeping the SKU immutable makes the unique index a real invariant instead of a race, and the separate `stock` table is where Phase 3's reservations will point.
+
+**Known follow-up.** The initial migration is written by hand because the authoring sandbox has no SDK (`docs/QUESTIONS.md` Q2), and it ships without a model snapshot: the integration tests apply it to a real PostgreSQL container, which proves the schema, but the next developer to run `dotnet ef migrations add` should first run `dotnet ef migrations add InitialCatalog --project src/Shop.Modules.Catalog --output-dir Migrations` on a clean database to generate the snapshot, then delete the duplicate migration.
+
+**Gate B consequence.** `B6` now also asserts that `catalog.products`, `catalog.stock` and the EF history table exist after `migrate`, and the module roles gained `CREATE` on the `shop` database (see `docs/INFRA.md` section 4) because PostgreSQL checks that privilege before it checks whether the schema already exists.
+
