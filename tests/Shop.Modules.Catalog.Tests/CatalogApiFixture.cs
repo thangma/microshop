@@ -37,6 +37,9 @@ public sealed class CatalogApiFixture : IAsyncLifetime
 
     public IMessageBus Bus { get; private set; } = null!;
 
+    /// <summary>The host's service provider, for tests that resolve module services directly.</summary>
+    internal IServiceProvider Services => _app!.Services;
+
     internal RecordingProductCache Cache { get; } = new();
 
     internal RabbitManagement Rabbit { get; private set; } = null!;

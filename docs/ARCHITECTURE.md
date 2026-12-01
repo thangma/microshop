@@ -65,6 +65,7 @@ Target: a local, Docker-based learning demo. Not production hardening.
 - Redis caches product-by-id reads (TTL 5 min, evicted on update).
 - Implemented in `src/Shop.Modules.Catalog`: `catalog.products` and `catalog.stock`, `CatalogDbContext`, an initial migration, the six endpoints of `docs/CONTRACTS.md` section 2 and an `IProductCache` with a Redis implementation (`catalog:product:{id}`, 5 minute TTL, evicted on every write).
 - The two product events leave through Wolverine's EF Core transactional outbox: endpoints validate and then invoke a `[Transactional]` handler (`src/Shop.Modules.Catalog/Handlers/CatalogWriteHandler.cs`), so the row, its stock row and the outgoing messages commit together and `ProductUpserted`/`ProductDeleted` reach the `shop.events` exchange. The handler publishes, the middleware saves; no handler calls `SaveChanges` on the outbox path.
+- `seed` writes the 20 development products of `docs/CONTRACTS.md` section 3 through that same command (`CatalogSeeder` -> `IModuleSeeder`), so every seeded product publishes through the outbox and a second run is a no-op.
 
 **Cart** - carts, discounts, checkout.
 - Tables: `cart.carts`, `cart.cart_items`, `cart.discount_codes`, `cart.idempotency_keys`.

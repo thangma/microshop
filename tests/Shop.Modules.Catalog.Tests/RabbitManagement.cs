@@ -58,31 +58,46 @@ internal sealed class RabbitQueue(HttpClient http, string name)
 {
     private const string _vhost = "%2F";
 
+    // The management API acks what it hands back, so a single GET can take more messages than the
+    // caller asked for. They are buffered here instead of being thrown away.
+    private readonly Queue<string> _buffer = new();
+
     /// <summary>Returns the next message payload, or <c>null</c> when nothing arrives in time.</summary>
     /// <param name="timeout">How long to wait.</param>
     internal async Task<string?> NextAsync(TimeSpan timeout)
     {
         DateTime deadline = DateTime.UtcNow.Add(timeout);
 
-        while (DateTime.UtcNow < deadline)
+        while (true)
         {
+            if (_buffer.Count > 0)
+            {
+                return _buffer.Dequeue();
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                return null;
+            }
+
             using HttpResponseMessage response = await http.PostAsJsonAsync(
                 $"/api/queues/{_vhost}/{name}/get",
-                new { count = 10, ackmode = "ack_requeue_false", encoding = "auto" });
+                new { count = 20, ackmode = "ack_requeue_false", encoding = "auto" });
 
             response.EnsureSuccessStatusCode();
 
             List<RabbitMessage>? messages = await response.Content.ReadFromJsonAsync<List<RabbitMessage>>();
 
-            if (messages is { Count: > 0 })
+            foreach (RabbitMessage message in messages ?? [])
             {
-                return messages[0].Payload;
+                _buffer.Enqueue(message.Payload);
             }
 
-            await Task.Delay(250);
+            if (_buffer.Count == 0)
+            {
+                await Task.Delay(250);
+            }
         }
-
-        return null;
     }
 }
 

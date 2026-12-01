@@ -66,3 +66,13 @@
 
 **Consequence for tests.** The integration tests bind their own durable queue to `shop.events` through the RabbitMQ management API, because RabbitMQ 4 refuses transient non-exclusive queues unless the feature is explicitly permitted, and because the management API is the same surface Gate B uses. Each test drains what it does not care about: a queue carries message bodies only, so an old `ProductUpserted` deserializes happily into `ProductDeleted`. Wolverine's conventional discovery also only picks up types whose name ends in `Handler`, which is why the class is `CatalogWriteHandler` and not `CatalogWriteHandlers`.
 
+## Q8 - How `seed` stays repeatable (P2.4)
+
+**Decision.** `CatalogSeeder` (an `IModuleSeeder`, registered by the Catalog module and run by `dotnet run --project src/Shop.Core -- seed`) holds the 20 products of `docs/CONTRACTS.md` section 3 with stable SKUs and creates them through `CreateProductCommand` on the bus - the same path the API uses. A SKU that already exists is left untouched, so the first run creates 20 products and publishes 20 `ProductUpserted`, and the second run creates and publishes nothing.
+
+**Alternatives.** Inserting rows with the `DbContext` directly (no events, and a second write path to keep correct); a real upsert that overwrites existing rows and republishes every event; `COPY`/SQL seed files executed by `migrate` (data in a schema migration, and no events).
+
+**Reason.** Going through the command means the seeder cannot drift from the API: validation, duplicate handling, `Version` and the outbox publish are the production code. Not overwriting an existing SKU is what makes the command safe to run against an environment where someone has edited prices, and it keeps the verification statement - 20 distinct upserts on the first run - literally true. The seed data is code (`CatalogSeedData`) rather than a SQL file so the tests can assert against exactly what the command writes.
+
+**Gate B consequence.** `B6` now also runs `seed` twice against the dev stack and asserts that the first run reports 20 created, the second reports 0 created, and `catalog.products` holds 20 rows with 20 distinct SKUs. The workflow also republishes each `ok` line of a scripted Gate B step as a notice, so a green run shows what it checked.
+
