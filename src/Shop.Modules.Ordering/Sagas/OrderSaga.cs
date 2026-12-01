@@ -76,6 +76,10 @@ public sealed class OrderSaga : Saga
     /// key (S5) and delivery is at-least-once (S6), so this is a normal message that changes nothing.
     /// </summary>
     /// <param name="message">The repeated checkout.</param>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "Wolverine matches an existing saga by an instance Handle method; a static one would be read as a Start.")]
     public void Handle([SagaIdentityFrom(nameof(CheckoutRequested.OrderId))] CheckoutRequested message)
     {
         ArgumentNullException.ThrowIfNull(message);
