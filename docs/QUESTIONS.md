@@ -17,3 +17,11 @@
 **Alternatives.** Leave the task unticked until someone builds locally; commit the skeleton without any verification.
 
 **Reason.** The verify command itself ran, unchanged, on a clean machine with the pinned SDK - that is stronger evidence than an unverifiable local claim, and the alternative (ticking without any run) would have violated "never weaken verification to get green". The gap is documented in `docs/PROGRESS.md` so no one mistakes it for a local run.
+
+## Q3 - Architecture tests read project files, not loaded assemblies
+
+**Decision.** `tests/Shop.ArchitectureTests` parses every `*.csproj` under `src/` and `tests/` (project and package references) and `Directory.Packages.props`, then applies CONVENTIONS section 4 as pure functions over that model.
+
+**Alternatives.** `NetArchTest.Rules` or reflection over loaded assemblies, with a project reference to every project.
+
+**Reason.** A boundary violation in this solution is a `<ProjectReference>`; checking the declaration catches it at the exact place a developer would add it, and it cannot be hidden behind a type that is only reachable through a package. It also keeps the test project out of the graph it polices - a project that references every module to inspect them would itself be the worst offender for rule 6 - and it keeps the architecture test build fast. `NetArchTest.Rules` stays on the allowed list for the type-level rules that will matter once modules have types (for example "no entity type escapes its module").
