@@ -1,0 +1,31 @@
+# Payment service image (docs/INFRA.md section 2: multi-stage, non-root, no secrets baked in).
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /source
+
+# Restore the project graph on its own layer, so a source change does not re-restore packages.
+COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY src/Shop.BuildingBlocks/Shop.BuildingBlocks.csproj src/Shop.BuildingBlocks/
+COPY src/Shop.Messages/Shop.Messages.csproj src/Shop.Messages/
+COPY src/Shop.Services.Payment/Shop.Services.Payment.csproj src/Shop.Services.Payment/
+RUN dotnet restore src/Shop.Services.Payment/Shop.Services.Payment.csproj
+
+COPY src/ src/
+RUN dotnet publish src/Shop.Services.Payment/Shop.Services.Payment.csproj \
+    -c Release --no-restore -o /app --use-current-runtime=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+WORKDIR /app
+
+# curl is what the compose healthcheck uses (docs/INFRA.md section 2: every service has one).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# The base image ships an `app` user; running as root is not an option (docs/INFRA.md section 2).
+USER $APP_UID
+ENV ASPNETCORE_URLS=http://0.0.0.0:8080
+EXPOSE 8080
+
+COPY --from=build /app ./
+
+ENTRYPOINT ["dotnet", "Shop.Services.Payment.dll"]

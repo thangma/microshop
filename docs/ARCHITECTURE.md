@@ -55,6 +55,8 @@ Target: a local, Docker-based learning demo. Not production hardening.
 | PostgreSQL | container (`pgvector/pgvector`) | SQL | One server, separate databases and schemas. |
 | Redis | container | cache | Read cache only (see 5). |
 
+**Payment** (`src/Shop.Services.Payment`) is the one component that is a service from the start: it owns schema `payment` (`payment.payments`, keyed by `order_id`) and its Wolverine outbox in schema `wolverine_payment`, consumes `AuthorizePayment`/`VoidPayment` from queue `payment`, and publishes `PaymentAuthorized`/`PaymentFailed`. Its behavior is a runtime switch (`GET`/`PUT /api/v1/payment/mock/behavior`, admin): `success` answers after `delayMs`, `fail` answers `PaymentFailed(MockDeclined)`, `timeout` answers nothing at all so the saga's payment timeout is what ends the wait, `random` fails with probability `failRate`. The order id is the primary key of the payment, so a replayed authorization answers with the payment that already exists; `VoidPayment` only moves an `Authorized` payment to `Voided` and publishes nothing. The service applies its migration at start-up and ships its own `Dockerfile` (multi-stage, non-root).
+
 ## 4. Modules in Core
 
 **Catalog** - products, stock, reservations.
