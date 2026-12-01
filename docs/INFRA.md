@@ -87,6 +87,8 @@ Application settings (environment names use `__`):
 | `Otel__Endpoint` | OTLP gRPC | `http://localhost:4317` | `http://otel-collector:4317` |
 | `Services__Core/Search/Reco/BffWeb/BffMobile` | downstream base URLs | `http://localhost:<port>` | `http://<service>:<port>` |
 
+Broker: the vhost comes from `RABBITMQ_DEFAULT_VHOST` (`shop`) and the user from `RABBITMQ_DEFAULT_USER`, which the image creates on first start with full permissions on that vhost. `./scripts/check-rabbitmq.sh` (Gate B step `B5`) proves the vhost and permissions exist, that the management UI answers on `:15672`, and that `Rabbit__*` above names the same vhost and credentials — a mismatch there only shows up much later as an opaque access-refused from Wolverine.
+
 ## 4. PostgreSQL init (`deploy/postgres/init/01-init.sh`)
 
 A shell script (not plain SQL, so it can read env vars) executed by the image on first start. It creates:
