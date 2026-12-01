@@ -1,6 +1,7 @@
 using Shop.BuildingBlocks.Modules;
 using Shop.Modules.Cart;
 using Shop.Modules.Catalog;
+using Shop.Modules.Ordering;
 
 namespace Shop.Core.Hosting;
 
@@ -12,5 +13,6 @@ namespace Shop.Core.Hosting;
 internal static class ShopModuleRegistry
 {
     /// <summary>Modules the Core host serves.</summary>
-    internal static IReadOnlyList<IShopModule> All { get; } = [new CatalogModule(), new CartModule()];
+    internal static IReadOnlyList<IShopModule> All { get; } =
+        [new CatalogModule(), new CartModule(), new OrderingModule()];
 }

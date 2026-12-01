@@ -1,6 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <!-- Module entry points take IServiceCollection and IEndpointRouteBuilder. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The integration tests drive the module's own handlers, saga and entities. -->
+    <InternalsVisibleTo Include="Shop.Modules.Ordering.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Shop.BuildingBlocks/Shop.BuildingBlocks.csproj" />
     <ProjectReference Include="../Shop.Messages/Shop.Messages.csproj" />
   </ItemGroup>

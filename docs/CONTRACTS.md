@@ -49,7 +49,12 @@ public sealed record VoidPayment(Guid OrderId);
 
 | Queue | Bound keys |
 |---|---|
+| `cart` | `ordering.order-confirmed`, `ordering.order-cancelled` |
 | `catalog` | `catalog.reserve-stock`, `catalog.release-stock`, `ordering.order-confirmed` |
+| `ordering` | `cart.checkout-requested`, `catalog.stock-reserved`, `catalog.stock-reservation-failed`, `catalog.stock-released`, `payment.payment-authorized`, `payment.payment-failed` |
+| `payment` | `payment.authorize-payment`, `payment.void-payment` |
+
+`ordering-timers` is a Wolverine *local* queue, not a broker queue: it is where `OrderPaymentTimeout` and `OrderSagaTimeout` come back after the deadline sweep fires them (`docs/QUESTIONS.md` Q16).
 
 The block above is also executable: `tests/Shop.Messages.Tests` keeps one JSON file per message under `snapshots/` and fails on a renamed property, a changed parameter order, a dropped field, a new message without a snapshot, or a snapshot that no longer round-trips. Changing a payload therefore means changing this file and the snapshot in the same commit.
 
@@ -76,7 +81,7 @@ The block above is also executable: `tests/Shop.Messages.Tests` keeps one JSON f
 
 - Events: topic exchange `shop.events`, routing key `<owner>.<event-kebab>` (for example `catalog.product-upserted`).
 - Each consumer owns its queue: `<consumer>.<owner>.<event-kebab>` (for example `search.catalog.product-upserted`), bound to the exchange.
-- Commands: direct queue per receiver: `catalog.commands`, `payment.commands`.
+- Commands travel through the same topic exchange as events, under the key of the module that handles them, and land in that module's queue (`docs/QUESTIONS.md` Q12): there is no separate command exchange.
 - Every queue has a dead-letter queue. Use Wolverine's native dead-letter handling and record the real queue names in `docs/INFRA.md` once created.
 - Queues are durable; messages are persistent.
 

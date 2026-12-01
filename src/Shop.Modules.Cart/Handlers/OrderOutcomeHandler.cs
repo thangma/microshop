@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Shop.Messages.Ordering;
 using Shop.Modules.Cart.Data;
 using Wolverine.Attributes;
@@ -14,7 +15,7 @@ public static class OrderOutcomeHandler
     /// <summary>Clears the cart and reopens it: the next order starts from an empty cart.</summary>
     /// <param name="message">The confirmed order.</param>
     /// <param name="db">Cart database.</param>
-    [Transactional]
+    [Transactional(typeof(CartDbContext))]
     public static async Task Handle(OrderConfirmed message, CartDbContext db)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -27,10 +28,12 @@ public static class OrderOutcomeHandler
             return;
         }
 
-        if (cart.Items.Count > 0)
-        {
-            db.Items.RemoveRange(cart.Items);
-        }
+        // A set-based delete: delivery is at-least-once, and a duplicate that finds the lines already
+        // gone must not become a row-count concurrency exception on its way to the dead letter queue.
+        await db.Items
+            .Where(item => item.CartId == cart.Id)
+            .ExecuteDeleteAsync(CancellationToken.None)
+            .ConfigureAwait(false);
 
         cart.Status = CartStatus.Open;
         cart.DiscountCode = null;
@@ -40,7 +43,7 @@ public static class OrderOutcomeHandler
     /// <summary>Reopens the cart after a cancelled order, keeping the lines for another attempt.</summary>
     /// <param name="message">The cancelled order.</param>
     /// <param name="db">Cart database.</param>
-    [Transactional]
+    [Transactional(typeof(CartDbContext))]
     public static async Task Handle(OrderCancelled message, CartDbContext db)
     {
         ArgumentNullException.ThrowIfNull(message);

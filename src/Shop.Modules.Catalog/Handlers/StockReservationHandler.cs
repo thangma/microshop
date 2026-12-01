@@ -24,7 +24,7 @@ public static class StockReservationHandler
     /// <param name="message">The request.</param>
     /// <param name="db">Catalog database.</param>
     /// <param name="messaging">Cascading message context.</param>
-    [Transactional]
+    [Transactional(typeof(CatalogDbContext))]
     public static async Task Handle(ReserveStock message, CatalogDbContext db, IMessageContext messaging)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -110,7 +110,7 @@ public static class StockReservationHandler
     /// <param name="message">The request.</param>
     /// <param name="db">Catalog database.</param>
     /// <param name="messaging">Cascading message context.</param>
-    [Transactional]
+    [Transactional(typeof(CatalogDbContext))]
     public static async Task Handle(ReleaseStock message, CatalogDbContext db, IMessageContext messaging)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -141,7 +141,7 @@ public static class StockReservationHandler
     /// <param name="message">The confirmed order.</param>
     /// <param name="db">Catalog database.</param>
     /// <param name="cache">Product cache, which holds the <c>onHand</c> this changes.</param>
-    [Transactional]
+    [Transactional(typeof(CatalogDbContext))]
     public static async Task Handle(OrderConfirmed message, CatalogDbContext db, IProductCache cache)
     {
         ArgumentNullException.ThrowIfNull(message);

@@ -60,8 +60,15 @@ jobs:
         if: failure()
         run: |
           grep -E '^   FAIL' verify.log 2>/dev/null | sed 's/^/::error::/' || true
-          for f in .verify/*.log; do
-            [ -f "$f" ] || continue
-            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$f" | head -40 | sed 's/^/::error::/' || true
-            grep -A12 'Error Message:' "$f" | head -40 | sed 's/^/::error::/' || true
-          done
+          # GitHub caps the annotations per step, so only the first failing log is described, with the
+          # lines that carry the cause: the compiler diagnostics, then the tail - a broken solution
+          # file or a failed restore says nothing on a "file:line: error" line.
+          first=$(grep -E '^   FAIL' verify.log 2>/dev/null | head -1 | sed -n 's/.*log: \(.*\))/\1/p')
+          if [ -n "$first" ] && [ -f "$first" ]; then
+            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$first" | head -4 | sed 's/^/::error::/' || true
+            # A failing test says "Failed <name>" and then "Error Message:" with the assertion.
+            # One annotation per failing test: its name plus the first lines of the assertion, so five
+            # failures fit in the ten annotations GitHub keeps per step.
+            awk '/^  Failed /{name=$0; sub(/^ +Failed /,"",name); sub(/ \[.*/,"",name)} /Error Message:/{getline a; getline b; getline c; msg=a " " b " " c; gsub(/ +/," ",msg); sub(/^ /,"",msg); print "::error::" name " :: " msg}' "$first" | head -8 || true
+            tail -n 6 "$first" | sed 's/^/::error::/' || true
+          fi

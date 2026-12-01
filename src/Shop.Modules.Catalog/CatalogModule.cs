@@ -87,6 +87,12 @@ public sealed class CatalogModule : IShopModule
         options.PublishToShopEvents<StockReservationFailed>();
         options.PublishToShopEvents<StockReleased>();
 
+        // The commands this module receives are declared here as well: routing is a producer-side
+        // decision in Wolverine, and a message with no rule never leaves the sending process (the
+        // saga would sit on Pending forever). The key comes from the command's own namespace.
+        options.PublishToShopEvents<ReserveStock>();
+        options.PublishToShopEvents<ReleaseStock>();
+
         // What Catalog consumes: the stock commands and the confirmation that commits a reservation.
         options.ListenToShopEvents(
             "catalog",

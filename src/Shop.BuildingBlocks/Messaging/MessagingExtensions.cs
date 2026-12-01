@@ -62,6 +62,12 @@ public static class MessagingExtensions
             // A handler's state change and its outgoing messages commit together (CONVENTIONS 5).
             options.UseEntityFrameworkCoreTransactions();
 
+            // One chain, one transaction and one error policy per handler type. The 6.x default folds
+            // every handler of a message into one logical handler, which cannot hold a saga and a plain
+            // handler for the same message (CheckoutRequested starts the order saga and creates the
+            // order row), and it is the mode Wolverine 7 removes.
+            options.MultipleHandlerBehavior = MultipleHandlerBehavior.Separated;
+
             configure?.Invoke(options);
         });
 

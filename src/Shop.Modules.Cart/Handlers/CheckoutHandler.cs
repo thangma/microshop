@@ -22,7 +22,7 @@ public static class CheckoutHandler
     /// <param name="catalog">Catalog prices, read synchronously through the public query interface.</param>
     /// <param name="messaging">Cascading message context.</param>
     /// <returns>The order id, or why there is none.</returns>
-    [Transactional]
+    [Transactional(typeof(CartDbContext))]
     public static async Task<CheckoutResult> Handle(
         CheckoutCartCommand command,
         CartDbContext db,

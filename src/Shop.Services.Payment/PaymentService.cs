@@ -59,6 +59,10 @@ public static class PaymentService
         options.PublishToShopEvents<PaymentAuthorized>();
         options.PublishToShopEvents<PaymentFailed>();
 
+        // The payment commands are routed by the service that answers them (see CatalogModule).
+        options.PublishToShopEvents<AuthorizePayment>();
+        options.PublishToShopEvents<VoidPayment>();
+
         options.ListenToShopEvents(
             "payment",
             typeof(AuthorizePayment),

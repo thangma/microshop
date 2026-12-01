@@ -22,7 +22,7 @@ public static class PaymentHandler
     /// <param name="db">Payment database.</param>
     /// <param name="behavior">The mock's current behavior.</param>
     /// <param name="messaging">Cascading message context.</param>
-    [Transactional]
+    [Transactional(typeof(PaymentDbContext))]
     public static async Task Handle(
         AuthorizePayment message,
         PaymentDbContext db,
@@ -87,7 +87,7 @@ public static class PaymentHandler
     /// </summary>
     /// <param name="message">The request.</param>
     /// <param name="db">Payment database.</param>
-    [Transactional]
+    [Transactional(typeof(PaymentDbContext))]
     public static async Task Handle(VoidPayment message, PaymentDbContext db)
     {
         ArgumentNullException.ThrowIfNull(message);
