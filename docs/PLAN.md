@@ -49,7 +49,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 - [x] **P2.4 Seed.** `seed` command per CONTRACTS section 3.
   Verify: running `seed` twice yields 20 products and 20 distinct published upserts for the first run.
 
-**Gate 2:** `./scripts/verify.sh --phase 2` green.
+**Gate 2:** `./scripts/verify.sh --phase 2` green in [46610706710](https://github.com/thangma/microshop/actions/runs/46610706710) (`infra.yml` dispatch with `gate=both`: A1-A7 and B1-B8 in one run).
 
 ---
 
