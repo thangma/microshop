@@ -33,8 +33,9 @@ public sealed class OrderSagaTests
     public async Task Start_WritesTheOrderReservesTheStockAndArmsTheSagaTimeout()
     {
         var orders = new RecordingOrders();
+        var timers = new RecordingTimers();
 
-        (Order saga, OutgoingMessages sent) = await StartedAsync(Checkout(2), orders);
+        (Order saga, OutgoingMessages sent) = await StartedAsync(Checkout(2), orders, timers);
 
         saga.Id.ShouldBe(_orderId);
         saga.State.ShouldBe(OrderSagaState.AwaitingStock);
@@ -42,18 +43,20 @@ public sealed class OrderSagaTests
 
         orders.Created.ShouldBe([_orderId]);
 
-        sent.Count.ShouldBe(2);
+        sent.Count.ShouldBe(1);
         sent.OfType<ReserveStock>().ShouldHaveSingleItem().Lines.ShouldBe([new StockLine(_productId, 2)]);
-        sent.OfType<OrderSagaTimeout>().ShouldHaveSingleItem().Delay.ShouldBe(TimeSpan.FromSeconds(300));
+
+        timers.Timers.ShouldBe([new Armed("order", _orderId, TimeSpan.FromSeconds(300))]);
     }
 
     [Fact]
     public async Task StockReserved_ChargesTheCustomerAndArmsThePaymentTimeout()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
-        OutgoingMessages sent = saga.Handle(new StockReserved(_orderId), _options);
+        OutgoingMessages sent = await saga.Handle(new StockReserved(_orderId), _options, timers);
 
         saga.State.ShouldBe(OrderSagaState.AwaitingPayment);
         orders.Statuses.ShouldBeEmpty();
@@ -64,14 +67,20 @@ public sealed class OrderSagaTests
         authorize.CustomerId.ShouldBe("alice");
         authorize.Amount.ShouldBe(200000m);
         authorize.Currency.ShouldBe("VND");
-        sent.OfType<OrderPaymentTimeout>().ShouldHaveSingleItem().Delay.ShouldBe(TimeSpan.FromSeconds(120));
+
+        timers.Timers.ShouldBe(
+        [
+            new Armed("order", _orderId, TimeSpan.FromSeconds(300)),
+            new Armed("payment", _orderId, TimeSpan.FromSeconds(120)),
+        ]);
     }
 
     [Fact]
     public async Task StockReservationFailed_CancelsTheOrderOutOfStock()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
         OutgoingMessages sent = await saga.Handle(
             new StockReservationFailed(_orderId, "OutOfStock", [_productId]),
@@ -94,9 +103,10 @@ public sealed class OrderSagaTests
     public async Task PaymentAuthorized_ConfirmsTheOrderWithItsLines()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
-        saga.Handle(new StockReserved(_orderId), _options);
+        await saga.Handle(new StockReserved(_orderId), _options, timers);
 
         OutgoingMessages sent = await saga.Handle(
             new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m),
@@ -119,9 +129,10 @@ public sealed class OrderSagaTests
     public async Task PaymentFailed_ReleasesTheStockAndWaits()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
-        saga.Handle(new StockReserved(_orderId), _options);
+        await saga.Handle(new StockReserved(_orderId), _options, timers);
 
         OutgoingMessages sent = saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
 
@@ -138,9 +149,10 @@ public sealed class OrderSagaTests
     public async Task PaymentTimeout_ReleasesTheStockWithItsOwnReason()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
-        saga.Handle(new StockReserved(_orderId), _options);
+        await saga.Handle(new StockReserved(_orderId), _options, timers);
 
         OutgoingMessages sent = saga.Handle(new OrderPaymentTimeout(_orderId, TimeSpan.FromSeconds(120)));
 
@@ -153,7 +165,8 @@ public sealed class OrderSagaTests
     public async Task SagaTimeout_ReleasesTheStockEvenBeforeThePaymentWasAsked()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
         OutgoingMessages sent = saga.Handle(new OrderSagaTimeout(_orderId, TimeSpan.FromSeconds(300)));
 
@@ -166,9 +179,10 @@ public sealed class OrderSagaTests
     public async Task StockReleased_CancelsTheOrderWithTheReasonItWasReleasedFor()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
-        saga.Handle(new StockReserved(_orderId), _options);
+        await saga.Handle(new StockReserved(_orderId), _options, timers);
         saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
 
         OutgoingMessages sent = await saga.Handle(new StockReleased(_orderId), orders, CancellationToken.None);
@@ -184,9 +198,10 @@ public sealed class OrderSagaTests
     public async Task LatePaymentAuthorized_IsVoidedInsteadOfConfirming()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
-        saga.Handle(new StockReserved(_orderId), _options);
+        await saga.Handle(new StockReserved(_orderId), _options, timers);
         saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
 
         OutgoingMessages sent = await saga.Handle(
@@ -206,13 +221,14 @@ public sealed class OrderSagaTests
     public async Task DuplicateMessages_ChangeNothing()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
-        saga.Handle(new StockReserved(_orderId), _options);
+        await saga.Handle(new StockReserved(_orderId), _options, timers);
 
         // A repeated reservation is ignored once the saga moved on: at-least-once delivery makes the
         // duplicates the normal case. (A repeated timeout is not a duplicate - it is the timeout.)
-        saga.Handle(new StockReserved(_orderId), _options).ShouldBeEmpty();
+        (await saga.Handle(new StockReserved(_orderId), _options, timers)).ShouldBeEmpty();
         await saga.Handle(
             new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m),
             orders,
@@ -231,7 +247,8 @@ public sealed class OrderSagaTests
     public async Task DuplicateCheckout_DoesNothing()
     {
         var orders = new RecordingOrders();
-        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+        var timers = new RecordingTimers();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders, timers);
 
         saga.Handle(Checkout(2));
 
@@ -254,11 +271,12 @@ public sealed class OrderSagaTests
     /// <summary>Starts a saga the way Wolverine does: a fresh instance, then its Start method.</summary>
     private static async Task<(Order Saga, OutgoingMessages Sent)> StartedAsync(
         CheckoutRequested checkout,
-        RecordingOrders orders)
+        RecordingOrders orders,
+        RecordingTimers timers)
     {
         var saga = new Order();
 
-        OutgoingMessages sent = await saga.Start(checkout, _options, orders, CancellationToken.None);
+        OutgoingMessages sent = await saga.Start(checkout, _options, orders, timers, CancellationToken.None);
 
         return (saga, sent);
     }
@@ -276,6 +294,29 @@ public sealed class OrderSagaTests
 
     /// <summary>What the saga asked the order row to become.</summary>
     private sealed record RecordedStatus(Guid OrderId, OrderStatus Status, string? Reason);
+
+    /// <summary>A timer the saga armed.</summary>
+    private sealed record Armed(string Timer, Guid OrderId, TimeSpan Delay);
+
+    /// <summary>The scheduler without a host: it records the timers the saga armed.</summary>
+    private sealed class RecordingTimers : IOrderTimers
+    {
+        public List<Armed> Timers { get; } = [];
+
+        public Task ArmPaymentAsync(Guid orderId, TimeSpan delay)
+        {
+            Timers.Add(new Armed("payment", orderId, delay));
+
+            return Task.CompletedTask;
+        }
+
+        public Task ArmOrderAsync(Guid orderId, TimeSpan delay)
+        {
+            Timers.Add(new Armed("order", orderId, delay));
+
+            return Task.CompletedTask;
+        }
+    }
 
     /// <summary>The order store without a database: it records what the saga wrote.</summary>
     private sealed class RecordingOrders : IOrderStore
