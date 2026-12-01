@@ -20,11 +20,15 @@ Must all pass:
 
 ## 2. Gate B: runtime
 
-1. Start the profiles required by the current phase with `up -d --wait`; every container must become healthy within 5 minutes.
-2. Each running .NET app answers `GET /health/ready` with 200.
-3. Phase-specific checks listed in `docs/PLAN.md` (before Phase 5), then `./scripts/smoke.sh` (from Phase 5 on).
-4. RabbitMQ management API: no queue whose name ends with a dead-letter suffix has messages, unless the current scenario intentionally produced them and cleaned up.
-5. After Phase 7: a Tempo query for the smoke-test trace id returns spans from at least gateway, core, payment.
+The steps are numbered in the order `./scripts/verify.sh --gate B` runs them:
+
+- `B1` Start the profiles required by the current phase with `up -d --wait`; every container must become healthy within 5 minutes.
+- `B2` Each running .NET app answers `GET /health/ready` with 200.
+- `B3` Database boundaries: `./scripts/check-db-boundaries.sh` (scenario S10 of `docs/TESTING.md` section 5).
+- `B4` Identity: `./scripts/check-keycloak.sh` proves the realm issues tokens with the right issuer, audience and roles, that the access token lifespan is 15 minutes, and that `shop-web` requires PKCE and refuses password grants.
+- `B5` RabbitMQ management API: no queue whose name ends with a dead-letter suffix has messages, unless the current scenario intentionally produced them and cleaned up.
+- `B6` `./scripts/smoke.sh` (from Phase 5 on; skipped with a reason before that).
+- `B7` After Phase 7: a Tempo query for the smoke-test trace id returns spans from at least gateway, core, payment.
 
 ## 3. `scripts/verify.sh` contract
 
@@ -40,15 +44,20 @@ Must all pass:
   "gateB": {
     "applied": true,
     "passed": false,
-    "failures": ["bff-web /health/ready returned 503"],
-    "skippedChecks": ["B3 end-to-end smoke: smoke starts in Phase 5"]
+    "failures": ["B2 /health/ready on every app of phase 4"],
+    "skippedChecks": ["B6 end-to-end smoke: smoke starts in Phase 5"]
   },
+  "steps": [
+    { "gate": "A", "status": "pass", "label": "A1 build (warnings are errors)" },
+    { "gate": "B", "status": "fail", "label": "B2 /health/ready on every app of phase 4" }
+  ],
   "verdict": "fail"
 }
 ```
 
 - `failures` lists checks that ran and failed. `skippedChecks` lists checks that cannot apply yet, always with a reason.
-- Skipping is only allowed where the thing being checked does not exist yet: `A5` until `deploy/docker-compose.yml` exists, `B3` before Phase 5. A check that could run is never skipped - a missing tool (docker, for example) is a failure, not a skip.
+- `steps` lists every check that ran with its verdict (`pass`, `fail`, `skip`) and the same labels, in execution order. `.github/workflows/infra.yml` republishes them as annotations, so a Gate B run is auditable even where the action logs are not reachable.
+- Skipping is only allowed where the thing being checked does not exist yet: `A5` until `deploy/docker-compose.yml` exists, `B6` before Phase 5. A check that could run is never skipped - a missing tool (docker, for example) is a failure, not a skip.
 - `gateB.applied` is `false` when the phase has no runtime yet (Phase 0). `verdict` is `pass` only when Gate A passed and Gate B either passed or was not applicable.
 
 - Reviewers, CI and any supervising process read this file; never write it by hand. The file must be reproducible by re-running the same command, whatever agent or harness produced it.

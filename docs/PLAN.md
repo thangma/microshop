@@ -29,7 +29,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: `docker compose -f deploy/docker-compose.yml --profile core config -q`
 - [x] **P1.2 PostgreSQL init.** `deploy/postgres/init/01-init.sh` per INFRA section 4.
   Verify: after `up --wait`, `psql` as `catalog_app` can read `catalog` tables and gets permission denied on `cart.*` (scenario S10).
-- [ ] **P1.3 Keycloak realm.** `deploy/keycloak/shop-realm.json` per INFRA section 5, working healthcheck.
+- [x] **P1.3 Keycloak realm.** `deploy/keycloak/shop-realm.json` per INFRA section 5, working healthcheck.
   Verify: `./scripts/get-token.sh alice` prints a JWT whose `iss` is `http://localhost:8180/realms/shop`, `aud` contains `shop-api`, `roles` contains `customer`; same for `admin` with role `admin`.
 - [ ] **P1.4 RabbitMQ.** vhost `shop` and credentials from env; management UI reachable.
   Verify: `curl -u <user>:<pass> http://localhost:15672/api/vhosts` lists `shop`.

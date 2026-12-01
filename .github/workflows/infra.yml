@@ -48,6 +48,30 @@ jobs:
           set -o pipefail
           ./scripts/verify.sh --gate B --phase "$PHASE" 2>&1 | tee verify.log
 
+      # Action logs are not reachable from every environment, so republish the per-step
+      # verdicts from verify-status.json as annotations on the run.
+      - name: Publish the per-step verdicts
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+
+          status = pathlib.Path("verify-status.json")
+          if not status.exists():
+              print("::warning::verify-status.json was not written")
+              raise SystemExit(0)
+
+          data = json.loads(status.read_text())
+          print(f"verdict: {data['verdict']} (phase {data['phase']})")
+          for step in data.get("steps", []):
+              kind = {"pass": "notice", "fail": "error", "skip": "warning"}[step["status"]]
+              print(f"::{kind} title=gate {step['gate']}::{step['label']}")
+          for failure in data["gateA"]["failures"]:
+              print(f"::error title=gate A::{failure}")
+          for failure in data["gateB"]["failures"]:
+              print(f"::error title=gate B::{failure}")
+          PY
+
       # Action logs are not reachable from every environment; republish the failures.
       - name: Publish failures as annotations
         if: failure()
