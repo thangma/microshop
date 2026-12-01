@@ -112,6 +112,8 @@ Verification: `./scripts/check-db-boundaries.sh` against the running `core` prof
 - Users (dev only): `alice` / `alice` with `customer`; `admin` / `admin` with `admin` and `customer`.
 - Start command: `start-dev --import-realm` with realm file mounted into `/opt/keycloak/data/import`. Hostname set so that issuer is `http://localhost:8180/realms/shop` (verify the exact hostname options for Keycloak 26 in its docs, including backchannel dynamic so containers can still reach it internally).
 
+Verified by `./scripts/check-keycloak.sh` as Gate B step `B4`: it waits for the discovery document, gets tokens through `./scripts/get-token.sh` and asserts the issuer, the `shop-api` audience, the roles and the 15-minute lifespan, then checks through the public endpoints that `shop-web` requires S256 PKCE and refuses direct grants.
+
 **Issuer gotcha:** inside containers the app fetches OIDC metadata from `keycloak:8080` but tokens carry the issuer `localhost:8180`. In JWT bearer setup use `MetadataAddress` for discovery and set `TokenValidationParameters.ValidIssuer` explicitly. `RequireHttpsMetadata=false` in dev only.
 
 ## 6. Observability pipeline (profile `obs`)
