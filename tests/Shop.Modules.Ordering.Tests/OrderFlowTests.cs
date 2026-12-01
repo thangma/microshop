@@ -272,7 +272,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
 
         throw new InvalidOperationException(
             $"'{url}' never reached the expected state; last answer was {last} and the last attempt {refused}. " +
-            $"Host log: {fixture.RecentErrors}");
+            $"Host log: {fixture.RecentErrors}. Queues: {await fixture.QueuesAsync()}");
     }
 
     private async Task SetBehaviorAsync(string mode, double failRate, int delayMs)

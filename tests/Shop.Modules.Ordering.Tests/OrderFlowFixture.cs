@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Text;
 using JasperFx;
 using Microsoft.AspNetCore.Authentication;
@@ -44,12 +45,20 @@ public sealed class OrderFlowFixture : IAsyncLifetime
 
     private readonly HostLog _hostLog = new();
 
+    private RabbitManagement? _rabbit;
+
     public HttpClient Client { get; private set; } = null!;
 
     public IMessageBus Bus { get; private set; } = null!;
 
     /// <summary>What the host logged at warning or worse, for a failing assertion to quote.</summary>
-    public string RecentErrors => _hostLog.Tail(8);
+    public string RecentErrors => _hostLog.Tail(6);
+
+    /// <summary>Every queue the broker holds, with its consumer and message counts.</summary>
+    /// <returns>One line describing the broker, or a note when it is not reachable.</returns>
+    public Task<string> QueuesAsync() => _rabbit is null
+        ? Task.FromResult("(no management API)")
+        : _rabbit.DescribeQueuesAsync();
 
     internal IServiceProvider Services => _app!.Services;
 
@@ -67,6 +76,12 @@ public sealed class OrderFlowFixture : IAsyncLifetime
 
         Uri amqp = new(_rabbitmq.GetConnectionString());
         string[] credentials = amqp.UserInfo.Split(':');
+
+        HttpClient management = new() { BaseAddress = new Uri($"http://{amqp.Host}:15672") };
+        management.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}")));
+        _rabbit = new RabbitManagement(management);
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();

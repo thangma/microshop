@@ -52,6 +52,25 @@ internal sealed class RabbitManagement(HttpClient http)
 
         throw last ?? new InvalidOperationException($"could not bind {queueName} to {exchange}");
     }
+
+    /// <summary>
+    /// What the broker holds right now, one line per queue. A flow that stalls in CI needs this: an
+    /// unroutable message and a queue nobody consumes look the same from the HTTP side.
+    /// </summary>
+    internal async Task<string> DescribeQueuesAsync()
+    {
+        using HttpResponseMessage response = await http.GetAsync($"/api/queues/{_vhost}");
+
+        response.EnsureSuccessStatusCode();
+
+        List<RabbitQueueState>? queues = await response.Content.ReadFromJsonAsync<List<RabbitQueueState>>();
+
+        return string.Join(
+            "; ",
+            (queues ?? [])
+                .OrderBy(queue => queue.Name)
+                .Select(queue => $"{queue.Name}: {queue.Consumers} consumer(s), {queue.Messages} message(s), {queue.MessagesReady} ready"));
+    }
 }
 
 /// <summary>One declared queue.</summary>
@@ -103,3 +122,5 @@ internal sealed class RabbitQueue(HttpClient http, string name)
 }
 
 internal sealed record RabbitMessage(string Payload);
+
+internal sealed record RabbitQueueState(string Name, int Consumers, int Messages, int MessagesReady);

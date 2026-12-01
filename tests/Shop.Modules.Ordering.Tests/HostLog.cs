@@ -49,7 +49,10 @@ internal sealed class HostLog : ILoggerProvider
                 return;
             }
 
-            lines.Enqueue($"{logLevel} {category}: {formatter(state, exception)} {exception?.Message}");
+            string text = $"{logLevel} {category}: {formatter(state, exception)} {exception?.Message}"
+                .ReplaceLineEndings(" ");
+
+            lines.Enqueue(text.Length > 300 ? text[..300] : text);
 
             while (lines.Count > _capacity && lines.TryDequeue(out _))
             {
