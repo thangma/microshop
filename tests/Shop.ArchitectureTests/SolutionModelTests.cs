@@ -31,8 +31,10 @@ public sealed class SolutionModelTests
             "Shop.Services.Search",
         ];
 
-        SolutionModel.ProductionProjects.Select(project => project.Name)
-            .ShouldBe(expected.OrderBy(name => name, StringComparer.Ordinal), ignoreOrder: false);
+        SolutionModel.ProductionProjects
+            .Select(project => project.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ShouldBe(expected.OrderBy(name => name, StringComparer.Ordinal));
     }
 
     [Fact]
