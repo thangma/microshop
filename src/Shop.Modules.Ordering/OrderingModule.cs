@@ -10,7 +10,6 @@ using Shop.Messages.Ordering;
 using Shop.Messages.Payment;
 using Shop.Modules.Ordering.Data;
 using Shop.Modules.Ordering.Endpoints;
-using Shop.Modules.Ordering.Handlers;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 
@@ -50,6 +49,7 @@ public sealed class OrderingModule : IShopModule
                 connectionString,
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations", OrderingDbContext.Schema)),
             wolverineDatabaseSchema: MessagingOptions.DefaultSchema);
+        services.AddScoped<IOrderStore, OrderStore>();
         services.AddScoped<IModuleMigrations, OrderingMigrations>();
     }
 
@@ -58,13 +58,14 @@ public sealed class OrderingModule : IShopModule
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        options.Discovery.IncludeAssembly(typeof(OrderHandler).Assembly);
+        options.Discovery.IncludeAssembly(typeof(Order).Assembly);
 
         options.PublishToShopEvents<OrderConfirmed>();
         options.PublishToShopEvents<OrderCancelled>();
 
-        // Everything that moves an order forward: the checkout, the stock answers, the payment
-        // answers and the releases. One queue, exactly the keys this module handles.
+        // Everything that moves an order forward: the checkout, the stock answers, the payment answers
+        // and the releases. Exactly the keys this module handles - the two order outcomes it publishes
+        // are not bound back, because the saga already wrote the status when it published them.
         options.ListenToShopEvents(
             "ordering",
             typeof(CheckoutRequested),
@@ -72,9 +73,7 @@ public sealed class OrderingModule : IShopModule
             typeof(StockReservationFailed),
             typeof(StockReleased),
             typeof(PaymentAuthorized),
-            typeof(PaymentFailed),
-            typeof(OrderConfirmed),
-            typeof(OrderCancelled));
+            typeof(PaymentFailed));
     }
 
     /// <inheritdoc />

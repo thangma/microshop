@@ -2,6 +2,7 @@ using Shop.Messages.Cart;
 using Shop.Messages.Catalog;
 using Shop.Messages.Ordering;
 using Shop.Messages.Payment;
+using Shop.Modules.Ordering.Data;
 using Wolverine;
 using Wolverine.Persistence.Sagas;
 
@@ -47,19 +48,24 @@ public sealed class Order : Saga
     internal string Currency { get; set; } = "VND";
 
     /// <summary>
-    /// Starts the saga: take the identity from the checkout, ask for the stock and arm the overall
-    /// timeout. This mutates the instance Wolverine created for the missing saga, so the id it inserts
-    /// is the order id and the two messages below commit with that row.
+    /// Starts the saga: take the identity from the checkout, write the order row, ask for the stock
+    /// and arm the overall timeout. This mutates the instance Wolverine created for the missing saga,
+    /// so the id it inserts is the order id.
     /// </summary>
     /// <param name="message">The checkout that starts an order.</param>
     /// <param name="options">Timeouts.</param>
+    /// <param name="orders">The order row this saga owns.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
-    public OutgoingMessages Start(
+    public async Task<OutgoingMessages> Start(
         [SagaIdentityFrom(nameof(CheckoutRequested.OrderId))] CheckoutRequested message,
-        OrderingOptions options)
+        OrderingOptions options,
+        IOrderStore orders,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(orders);
 
         Id = message.OrderId;
         State = OrderSagaState.AwaitingStock;
@@ -67,6 +73,8 @@ public sealed class Order : Saga
         Lines = [.. message.Lines.Select(line => new OrderedLine(line.ProductId, line.Quantity))];
         Total = message.Total;
         Currency = message.Currency;
+
+        await orders.CreateAsync(message, cancellationToken).ConfigureAwait(false);
 
         return
         [
@@ -116,11 +124,16 @@ public sealed class Order : Saga
 
     /// <summary>Nothing is in stock: cancel the order.</summary>
     /// <param name="message">The failed reservation.</param>
+    /// <param name="orders">The order row this saga owns.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
-    public OutgoingMessages Handle(
-        [SagaIdentityFrom(nameof(StockReservationFailed.OrderId))] StockReservationFailed message)
+    public async Task<OutgoingMessages> Handle(
+        [SagaIdentityFrom(nameof(StockReservationFailed.OrderId))] StockReservationFailed message,
+        IOrderStore orders,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(orders);
 
         if (State != OrderSagaState.AwaitingStock)
         {
@@ -131,16 +144,23 @@ public sealed class Order : Saga
         State = OrderSagaState.Cancelled;
         MarkCompleted();
 
+        await orders.SetStatusAsync(Id, OrderStatus.Cancelled, CancelReason, cancellationToken).ConfigureAwait(false);
+
         return [new OrderCancelled(Id, CustomerId, "OutOfStock")];
     }
 
     /// <summary>Paid: confirm the order. An authorization that arrives after a release is voided instead.</summary>
     /// <param name="message">The authorization.</param>
+    /// <param name="orders">The order row this saga owns.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
-    public OutgoingMessages Handle(
-        [SagaIdentityFrom(nameof(PaymentAuthorized.OrderId))] PaymentAuthorized message)
+    public async Task<OutgoingMessages> Handle(
+        [SagaIdentityFrom(nameof(PaymentAuthorized.OrderId))] PaymentAuthorized message,
+        IOrderStore orders,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(orders);
 
         if (State == OrderSagaState.Releasing)
         {
@@ -156,6 +176,8 @@ public sealed class Order : Saga
 
         State = OrderSagaState.Confirmed;
         MarkCompleted();
+
+        await orders.SetStatusAsync(Id, OrderStatus.Confirmed, null, cancellationToken).ConfigureAwait(false);
 
         List<OrderedLine> lines = [.. Lines];
 
@@ -196,11 +218,16 @@ public sealed class Order : Saga
 
     /// <summary>The stock is back: the order is cancelled with the reason it was released for.</summary>
     /// <param name="message">The release.</param>
+    /// <param name="orders">The order row this saga owns.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
-    public OutgoingMessages Handle(
-        [SagaIdentityFrom(nameof(StockReleased.OrderId))] StockReleased message)
+    public async Task<OutgoingMessages> Handle(
+        [SagaIdentityFrom(nameof(StockReleased.OrderId))] StockReleased message,
+        IOrderStore orders,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(orders);
 
         if (State != OrderSagaState.Releasing)
         {
@@ -211,6 +238,8 @@ public sealed class Order : Saga
 
         State = OrderSagaState.Cancelled;
         MarkCompleted();
+
+        await orders.SetStatusAsync(Id, OrderStatus.Cancelled, reason, cancellationToken).ConfigureAwait(false);
 
         return [new OrderCancelled(Id, CustomerId, reason)];
     }

@@ -42,7 +42,7 @@ internal sealed class OrderLine
 }
 
 /// <summary>Life of an order. <c>Pending</c> is the only state the saga still works on.</summary>
-internal enum OrderStatus
+public enum OrderStatus
 {
     Pending,
 
