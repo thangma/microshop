@@ -22,12 +22,15 @@ internal enum OrderSagaState
 }
 
 /// <summary>
-/// The orchestrator of docs/ARCHITECTURE.md section 7: one handler per row of that table. The saga
+/// The orchestrator of docs/ARCHITECTURE.md section 7: one handler per row of that table. It is named
+/// <c>Order</c> on purpose - <see cref="Wolverine.Persistence.Sagas.SagaIdentityAttribute"/> resolves the
+/// saga id from a message member called <c>{saga type}Id</c>, so every message of this contract carries
+/// <c>OrderId</c> and correlates without an attribute. The saga
 /// owns no business data - <c>OrderHandler</c> creates the order row from the same message - and every
 /// handler only decides what happens next, returning the messages to send so the saga state and its
 /// consequences commit in one transaction through the outbox.
 /// </summary>
-public sealed class OrderSaga : Saga
+public sealed class Order : Saga
 {
     public Guid Id { get; set; }
 
@@ -47,14 +50,14 @@ public sealed class OrderSaga : Saga
     /// <param name="message">The checkout that starts an order.</param>
     /// <param name="options">Timeouts.</param>
     /// <returns>The new saga and what to send next.</returns>
-    public static (OrderSaga, OutgoingMessages) Start(
+    public static (Order, OutgoingMessages) Start(
         [SagaIdentityFrom(nameof(CheckoutRequested.OrderId))] CheckoutRequested message,
         OrderingOptions options)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(options);
 
-        var saga = new OrderSaga
+        var saga = new Order
         {
             Id = message.OrderId,
             State = OrderSagaState.AwaitingStock,

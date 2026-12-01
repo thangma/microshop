@@ -29,7 +29,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void Start_ReservesTheStockAndArmsTheSagaTimeout()
     {
-        (OrderSaga saga, OutgoingMessages sent) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, OutgoingMessages sent) = Order.Start(Checkout(2), _options);
 
         saga.Id.ShouldBe(_orderId);
         saga.State.ShouldBe(OrderSagaState.AwaitingStock);
@@ -43,7 +43,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void StockReserved_ChargesTheCustomerAndArmsThePaymentTimeout()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
 
         OutgoingMessages sent = saga.Handle(new StockReserved(_orderId), _options);
 
@@ -61,7 +61,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void StockReservationFailed_CancelsTheOrderOutOfStock()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
 
         OutgoingMessages sent = saga.Handle(new StockReservationFailed(_orderId, "OutOfStock", [_productId]));
 
@@ -78,7 +78,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void PaymentAuthorized_ConfirmsTheOrderWithItsLines()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
         saga.Handle(new StockReserved(_orderId), _options);
 
         OutgoingMessages sent = saga.Handle(new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m));
@@ -96,7 +96,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void PaymentFailed_ReleasesTheStockAndWaits()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
         saga.Handle(new StockReserved(_orderId), _options);
 
         OutgoingMessages sent = saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
@@ -110,7 +110,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void PaymentTimeout_ReleasesTheStockWithItsOwnReason()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
         saga.Handle(new StockReserved(_orderId), _options);
 
         OutgoingMessages sent = saga.Handle(new OrderPaymentTimeout(_orderId, TimeSpan.FromSeconds(120)));
@@ -123,7 +123,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void SagaTimeout_ReleasesTheStockEvenBeforeThePaymentWasAsked()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
 
         OutgoingMessages sent = saga.Handle(new OrderSagaTimeout(_orderId, TimeSpan.FromSeconds(300)));
 
@@ -135,7 +135,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void StockReleased_CancelsTheOrderWithTheReasonItWasReleasedFor()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
         saga.Handle(new StockReserved(_orderId), _options);
         saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
 
@@ -149,7 +149,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void LatePaymentAuthorized_IsVoidedInsteadOfConfirming()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
         saga.Handle(new StockReserved(_orderId), _options);
         saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
 
@@ -165,7 +165,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void DuplicateMessages_ChangeNothing()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
 
         saga.Handle(new StockReserved(_orderId), _options);
 
@@ -181,7 +181,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void DuplicateCheckout_DoesNothing()
     {
-        (OrderSaga saga, _) = OrderSaga.Start(Checkout(2), _options);
+        (Order saga, _) = Order.Start(Checkout(2), _options);
 
         saga.Handle(Checkout(2));
 
@@ -192,12 +192,12 @@ public sealed class OrderSagaTests
     public void MessagesForAFinishedOrder_AreIgnoredByNotFound()
     {
         // The saga row is gone once the order is confirmed or cancelled; nothing may throw then.
-        OrderSaga.NotFound(new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m));
-        OrderSaga.NotFound(new StockReserved(_orderId));
-        OrderSaga.NotFound(new StockReleased(_orderId));
-        OrderSaga.NotFound(new PaymentFailed(_orderId, "MockDeclined"));
-        OrderSaga.NotFound(new StockReservationFailed(_orderId, "OutOfStock", [_productId]));
-        OrderSaga.NotFound(Checkout(2));
+        Order.NotFound(new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m));
+        Order.NotFound(new StockReserved(_orderId));
+        Order.NotFound(new StockReleased(_orderId));
+        Order.NotFound(new PaymentFailed(_orderId, "MockDeclined"));
+        Order.NotFound(new StockReservationFailed(_orderId, "OutOfStock", [_productId]));
+        Order.NotFound(Checkout(2));
     }
 
     private static CheckoutRequested Checkout(int quantity) => new(
