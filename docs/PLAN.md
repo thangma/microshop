@@ -40,7 +40,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 2 - Core host and Catalog
 
-- [ ] **P2.1 Core host wiring.** `Shop.Core` hosts modules, applies BuildingBlocks, adds the `migrate` and `seed` commands. Module registration pattern in place with an empty Catalog module.
+- [x] **P2.1 Core host wiring.** `Shop.Core` hosts modules, applies BuildingBlocks, adds the `migrate` and `seed` commands. Module registration pattern in place with an empty Catalog module.
   Verify: `dotnet run --project src/Shop.Core -- migrate` succeeds against `core` profile.
 - [ ] **P2.2 Catalog persistence and API.** Entities, EF Core migrations, endpoints from CONTRACTS section 2 (Catalog), admin-only writes, Problem Details errors, Redis read cache with eviction on update.
   Verify: integration tests for each endpoint including 401/403/404 paths.

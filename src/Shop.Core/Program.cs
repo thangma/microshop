@@ -1,12 +1,18 @@
-WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+using Shop.BuildingBlocks.Hosting;
+using Shop.Core.Hosting;
 
-WebApplication app = builder.Build();
+ShopInvocation invocation = ShopCommandLine.Parse(args);
 
-app.MapGet("/health/live", () => Results.Ok(new HealthResponse("live", "Shop.Core")));
+await using WebApplication app = ShopHost.Build(invocation);
+
+if (invocation.Command != ShopCommand.Run)
+{
+    return await ShopCommands.RunAsync(app, invocation.Command);
+}
 
 app.Run();
 
-internal sealed record HealthResponse(string Status, string Component);
+return 0;
 
 /// <summary>Exposed so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
 public partial class Program { }

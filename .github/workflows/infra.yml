@@ -41,6 +41,12 @@ jobs:
       - name: Free disk space
         run: docker system prune -af --volumes
 
+      # Gate B step B6 runs the Core host itself, so the runner needs the SDK global.json pins.
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
       - name: Gate B
         env:
           PHASE: ${{ inputs.phase || '1' }}
@@ -49,7 +55,8 @@ jobs:
           ./scripts/verify.sh --gate B --phase "$PHASE" 2>&1 | tee verify.log
 
       # Action logs are not reachable from every environment, so republish the per-step
-      # verdicts from verify-status.json as annotations on the run.
+      # verdicts from verify-status.json as annotations on the run. A failing step gets one
+      # annotation carrying the tail of its own log, which keeps a run readable in one place.
       - name: Publish the per-step verdicts
         if: always()
         run: |
@@ -63,24 +70,24 @@ jobs:
 
           data = json.loads(status.read_text())
           print(f"verdict: {data['verdict']} (phase {data['phase']})")
-          for step in data.get("steps", []):
-              kind = {"pass": "notice", "fail": "error", "skip": "warning"}[step["status"]]
-              print(f"::{kind} title=gate {step['gate']}::{step['label']}")
-          for failure in data["gateA"]["failures"]:
-              print(f"::error title=gate A::{failure}")
-          for failure in data["gateB"]["failures"]:
-              print(f"::error title=gate B::{failure}")
-          PY
 
-      # Action logs are not reachable from every environment; republish the failures.
-      - name: Publish failures as annotations
-        if: failure()
-        run: |
-          grep -E '^   FAIL|^FAIL' verify.log 2>/dev/null | sed 's/^/::error::/' || true
-          for f in .verify/*.log; do
-            [ -f "$f" ] || continue
-            tail -40 "$f" | sed "s|^|::error::${f}: |" || true
-          done
+          for step in data.get("steps", []):
+              if step["status"] == "pass":
+                  print(f"::notice title=gate {step['gate']}::{step['label']}")
+              elif step["status"] == "skip":
+                  print(f"::warning title=gate {step['gate']}::{step['label']}")
+
+          for step in data.get("steps", []):
+              if step["status"] != "fail":
+                  continue
+              detail = ""
+              if step.get("id"):
+                  log = pathlib.Path(".verify") / f"{step['id']}.log"
+                  if log.exists():
+                      lines = [line for line in log.read_text(errors="replace").splitlines() if line.strip()]
+                      detail = " / ".join(lines[-12:])
+              print(f"::error title=gate {step['gate']} {step.get('id', '')}::{step['label']} - {detail}")
+          PY
 
       - name: Upload verification evidence
         if: always()

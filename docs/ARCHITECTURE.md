@@ -77,6 +77,11 @@ Target: a local, Docker-based learning demo. Not production hardening.
 - Order status: `Pending | Confirmed | Cancelled` plus `CancelReason`.
 - Handles `CheckoutRequested` (creates the order using the supplied `OrderId`, starts the saga).
 
+**Host composition and commands.** `Shop.Core` is the only host that references module implementations. Composition lives in `src/Shop.Core/Hosting`:
+- `ShopModuleRegistry` lists the modules the process serves, explicitly - a module joins the host when it is finished, not because an assembly scan found it.
+- `IShopModule` (`Shop.BuildingBlocks.Modules`) is what a module implements: `Name`, `AddServices`, `MapEndpoints`. A module still exposes `Add<Name>Module` / `Map<Name>Endpoints` (CONVENTIONS section 3) and those delegate to it, so a test can compose one module without the host.
+- `IModuleMigrations` and `IModuleSeeder` are optional contributions. `dotnet run --project src/Shop.Core -- migrate` runs every registered migration and `-- seed` runs every seeder, both after starting the host so option validation and Wolverine's own schema are exercised exactly as at runtime. A command binds an ephemeral port, so it never collides with a running dev server.
+
 ## 5. Data ownership
 
 | Owner | Store | Notes |

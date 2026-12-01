@@ -79,7 +79,7 @@ A_SKIPS=()
 B_FAILS=()
 B_SKIPS=()
 B_APPLIED=1
-STEPS=() # "<gate>|<status>|<label>", so a run can be audited without the action logs
+STEPS=() # "<gate>|<step id>|<status>|<label>", so a run can be audited without the action logs
 
 # --- helpers -----------------------------------------------------------------------------
 
@@ -93,11 +93,11 @@ run_step() { # run_step <gate> <id> <label> -- <command...>
 
     if "$@" >"$log" 2>&1; then
         printf '   PASS\n'
-        STEPS+=("$gate|pass|$label")
+        STEPS+=("$gate|$id|pass|$label")
         return 0
     fi
 
-    STEPS+=("$gate|fail|$label")
+    STEPS+=("$gate|$id|fail|$label")
     printf '   FAIL  (log: .verify/%s.log)\n' "$id"
     tail -n 15 "$log" | sed 's/^/   | /'
     if [[ "$gate" == "A" ]]; then
@@ -111,7 +111,7 @@ run_step() { # run_step <gate> <id> <label> -- <command...>
 skip_step() { # skip_step <gate> <label> <reason>
     local gate=$1 label=$2 reason=$3
     printf '\n== [gate %s] %s\n   SKIP  %s\n' "$gate" "$label" "$reason"
-    STEPS+=("$gate|skip|$label: $reason")
+    STEPS+=("$gate||skip|$label: $reason")
     if [[ "$gate" == "A" ]]; then
         A_SKIPS+=("$label: $reason")
     else
@@ -206,8 +206,10 @@ if [[ $RUN_A -eq 1 ]]; then
         skip_step A "A5 compose config" "deploy/docker-compose.yml does not exist yet (Phase 1)"
     elif ! have_docker; then
         A_SKIPS+=("A5 compose config: docker with the compose plugin is not installed")
+        STEPS+=("A|a-compose|skip|A5 compose config: docker with the compose plugin is not installed")
         printf '\n== [gate A] A5 compose config\n   FAIL  docker with the compose plugin is not installed\n'
         A_FAILS+=("A5 compose config (docker missing)")
+        STEPS+=("A|a-compose|fail|A5 compose config (docker missing)")
     else
         run_step A a-compose "A5 compose config for every profile combination" -- gate_a_compose_config
     fi
@@ -228,10 +230,10 @@ profiles_for_phase() {
 }
 
 health_endpoints_for_phase() {
+    # Application containers only exist once the `apps` profile starts (Phase 5). Until then the
+    # Core host runs on the runner itself and B6 covers it.
     local phase=$1
-    [[ $phase -ge 2 ]] && printf 'core:5100\n'
-    [[ $phase -ge 4 ]] && printf 'payment:5103\n'
-    [[ $phase -ge 5 ]] && printf 'gateway:8080\nbff-web:5101\nbff-mobile:5102\n'
+    [[ $phase -ge 5 ]] && printf 'core:5100\npayment:5103\ngateway:8080\nbff-web:5101\nbff-mobile:5102\n'
     [[ $phase -ge 6 ]] && printf 'search:5104\nreco:5105\n'
     return 0
 }
@@ -280,14 +282,29 @@ gate_b_no_dead_letters() {
     local queues
     queues=$(curl -fsS -u "$user:$secret" "http://localhost:15672/api/queues") || return 1
 
-    if ! printf '%s' "$queues" | grep -qE '"(name|queue)": *"[^"]*(_error|_dead|\.dlq|dead-letter)'; then
-        printf 'no dead-letter queue found in the broker\n'
-        return 0
-    fi
+    # A queue is a dead-letter queue by its name, and it is a problem only while it still holds
+    # messages (docs/TESTING.md section 2). Matching the raw JSON is not enough: every queue
+    # arguments block carries x-dead-letter-exchange, which is a declaration, not a message.
+    printf '%s' "$queues" | python3 -c '
+import json, re, sys
 
-    printf '%s' "$queues" | grep -E '"(name|queue)": *"[^"]*(_error|_dead|\.dlq)' | head -20
-    printf 'dead-letter queue(s) above: drain or replay them before closing the gate\n'
-    return 1
+suffix = re.compile(r"(_error|\.error|_dead|\.dlq|dead-letter)$", re.IGNORECASE)
+offenders = []
+seen = []
+for queue in json.load(sys.stdin):
+    name = queue.get("name", "")
+    if not suffix.search(name):
+        continue
+    messages = queue.get("messages", 0) or 0
+    seen.append("%s holds %d message(s)" % (name, messages))
+    if messages > 0:
+        offenders.append(name)
+
+print("dead-letter queues: %s" % (", ".join(seen) if seen else "none"))
+if offenders:
+    print("drain or replay these before closing the gate: %s" % ", ".join(offenders))
+    raise SystemExit(1)
+'
 }
 
 if [[ $RUN_A -eq 0 && $RUN_B -eq 0 ]]; then
@@ -308,25 +325,40 @@ elif [[ ! -f "$COMPOSE_FILE" ]]; then
 elif ! have_docker; then
     printf '\n### Gate B - runtime\n'
     B_FAILS+=("B1 runtime: docker with the compose plugin is not installed")
+    STEPS+=("B|b-up|fail|B1 runtime: docker with the compose plugin is not installed")
     printf '   FAIL  docker with the compose plugin is not installed\n'
 else
     printf '\n### Gate B - runtime (phase %s)\n' "$PHASE"
     run_step B b-up "B1 compose up --wait for the profiles of phase $PHASE" -- gate_b_up
-    run_step B b-health "B2 /health/ready on every app of phase $PHASE" -- gate_b_health
+
+    if [[ -n "$(health_endpoints_for_phase "$PHASE")" ]]; then
+        run_step B b-health "B2 /health/ready on every app of phase $PHASE" -- gate_b_health
+    else
+        skip_step B "B2 /health/ready on every app of phase $PHASE" \
+            "no app containers before Phase 5; B6 checks the Core host directly"
+    fi
     run_step B b-db "B3 database boundaries (scenario S10)" -- ./scripts/check-db-boundaries.sh
     run_step B b-identity "B4 identity: realm, tokens, roles, audience" -- ./scripts/check-keycloak.sh
     run_step B b-broker "B5 broker: vhost shop, credentials, management UI" -- ./scripts/check-rabbitmq.sh
-    run_step B b-deadletters "B6 no dead-letter queue left over" -- gate_b_no_dead_letters
+
+    if [[ "$PHASE" -ge 2 ]]; then
+        run_step B b-core-host "B6 core host: migrate and health endpoints" -- ./scripts/check-core-host.sh
+    else
+        skip_step B "B6 core host: migrate and health endpoints" "the Core host arrives in Phase 2"
+    fi
+
+    run_step B b-deadletters "B7 no dead-letter queue left over" -- gate_b_no_dead_letters
 
     if [[ "$PHASE" -ge 5 ]]; then
-        run_step B b-smoke "B7 end-to-end smoke" -- ./scripts/smoke.sh
+        run_step B b-smoke "B8 end-to-end smoke" -- ./scripts/smoke.sh
     else
-        skip_step B "B7 end-to-end smoke" "smoke starts in Phase 5"
+        skip_step B "B8 end-to-end smoke" "smoke starts in Phase 5"
     fi
 
     if [[ "$PHASE" -ge 7 ]]; then
-        B_FAILS+=("B8 Tempo trace check is not implemented yet (Phase 7)")
-        printf '\n== [gate B] B8 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
+        B_FAILS+=("B9 Tempo trace check is not implemented yet (Phase 7)")
+        STEPS+=("B||fail|B9 Tempo trace check is not implemented yet (Phase 7)")
+        printf '\n== [gate B] B9 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
     fi
 fi
 
@@ -367,10 +399,11 @@ fi
     for step in "${STEPS[@]}"; do
         (( first )) || printf ', '
         first=0
-        printf '{"gate": "%s", "status": "%s", "label": "%s"}' \
+        printf '{"gate": "%s", "id": "%s", "status": "%s", "label": "%s"}' \
             "${step%%|*}" \
             "$(printf '%s' "${step#*|}" | cut -d'|' -f1)" \
-            "$(printf '%s' "${step#*|*|}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+            "$(printf '%s' "${step#*|*|}" | cut -d'|' -f1)" \
+            "$(printf '%s' "${step#*|*|*|}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
     done
     printf '],\n'
     printf '  "verdict": "%s"\n' "$VERDICT"
@@ -383,8 +416,8 @@ printf 'gate B: %s%s\n' "$B_PASSED" "$([[ $B_APPLIED -eq 0 ]] && echo ' (not app
 printf 'verdict: %s\n' "$VERDICT"
 printf '\nsteps:'
 for step in "${STEPS[@]}"; do
-    printf '\n  %-4s %-4s %s' "${step%%|*}" "$(printf '%s' "${step#*|}" | cut -d'|' -f1)" \
-        "${step#*|*|}"
+    printf '\n  %-4s %-4s %s' "${step%%|*}" "$(printf '%s' "${step#*|*|}" | cut -d'|' -f1)" \
+        "${step#*|*|*|}"
 done
 printf '\n'
 printf 'status written to verify-status.json, logs in .verify/\n'

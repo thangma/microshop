@@ -33,3 +33,14 @@
 **Alternatives.** Remove the dev values and make the template placeholders; disable the GitGuardian check; rename the variables.
 
 **Reason.** The repo's rule is that dev defaults live only in `deploy/.env.example`, which by definition means that file contains values that look like passwords (`POSTGRES_PASSWORD=...`, `Rabbit__Password=...`) and that must be usable after `cp .env.example .env`. Placeholder values would break the quick start, and the compose file trips the same detector because it interpolates `${POSTGRES_PASSWORD:?...}`. The exception is scoped to those two files and documented next to the rule it protects; a real credential committed anywhere else is still caught.
+
+## Q5 - How the Core host composes modules and runs its commands
+
+**Decision.** `ShopModuleRegistry` in `src/Shop.Core/Hosting` lists the modules explicitly; `migrate` and `seed` build the same application the web server builds, start it on `http://127.0.0.1:0`, run every `IModuleMigrations` / `IModuleSeeder` registration, stop it and exit; a command failure is an unhandled exception, so a partly applied migration can never be reported as success.
+
+**Alternatives.** An assembly scan for `IShopModule`; a separate lightweight `HostApplicationBuilder` just for the commands; connecting to PostgreSQL directly in `migrate` instead of starting Wolverine; preferring a fixed port for commands.
+
+**Reason.** An explicit list makes the process composition one readable file and keeps a half-finished module out of the host by omission rather than by convention. Reusing the real host means options validation, Hospital-style health wiring and Wolverine's own outbox schema are created by exactly the code path that runs in production - a command that only opens a `NpgsqlConnection` would prove much less. The ephemeral port is what makes that safe while the dev server is running.
+
+**Consequence for Gate B.** Application containers only exist from Phase 5 (the `apps` compose profile), so `B2` (`/health/ready` on every app) is skipped with a reason before that and the Core host itself is covered by `B6`, which runs `migrate` twice against the dev stack and then starts the host and probes both health endpoints.
+

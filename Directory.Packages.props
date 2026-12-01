@@ -10,6 +10,9 @@
     <PackageVersion Include="WolverineFx" Version="6.66.1" />
     <PackageVersion Include="WolverineFx.Postgresql" Version="6.66.1" />
     <PackageVersion Include="WolverineFx.RabbitMQ" Version="6.66.1" />
+    <!-- Wolverine 6 compiles its handler pipeline at runtime and ships the Roslyn generator
+         separately; the host cannot start without it (Wolverine TypeLoadMode.Dynamic). -->
+    <PackageVersion Include="WolverineFx.RuntimeCompilation" Version="6.66.1" />
   </ItemGroup>
 
   <ItemGroup Label="HTTP, auth, telemetry">

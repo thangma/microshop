@@ -21,8 +21,14 @@ public static class MessagingExtensions
         ArgumentNullException.ThrowIfNull(configuration);
 
         services.AddOptions<MessagingOptions>()
-            .Configure(options => options.ConnectionString =
-                configuration.GetConnectionString(MessagingOptions.ConnectionStringName) ?? string.Empty)
+            .Configure(options =>
+            {
+                // The outbox connection is a connection string and the broker settings are their own
+                // top-level section (docs/INFRA.md section 3), not nested under Messaging.
+                options.ConnectionString = configuration.GetConnectionString(MessagingOptions.ConnectionStringName)
+                    ?? string.Empty;
+                configuration.GetSection(RabbitOptions.SectionName).Bind(options.Rabbit);
+            })
             .Bind(configuration.GetSection(MessagingOptions.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<MessagingOptions>, MessagingOptionsValidator>();
@@ -31,6 +37,7 @@ public static class MessagingExtensions
             ?? new MessagingOptions();
         messaging.ConnectionString = configuration.GetConnectionString(MessagingOptions.ConnectionStringName)
             ?? string.Empty;
+        configuration.GetSection(RabbitOptions.SectionName).Bind(messaging.Rabbit);
 
         services.AddWolverine(options =>
         {

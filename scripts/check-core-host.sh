@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Core host checks for P2.1: the host composes its modules, the `migrate` command works against the
+# dev stack, and the running host serves the two health endpoints.
+#
+# Requires the `core` profile to be up and a .NET SDK on PATH (Gate B runs on a GitHub runner with
+# the SDK pinned by global.json; docs/QUESTIONS.md Q2 explains why the authoring sandbox has none).
+#
+# Exit code 0 when every expectation holds, 1 otherwise.
+
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$ROOT" || exit 1
+
+BASE_URL="${CORE_HOST_URL:-http://127.0.0.1:5100}"
+ENV_FILE="${SHOP_ENV_FILE:-deploy/.env}"
+ARTIFACTS="$ROOT/.verify"
+
+failures=0
+ok() { printf 'ok    %s\n' "$*"; }
+bad() {
+    printf 'FAIL  %s\n' "$*" >&2
+    failures=$((failures + 1))
+}
+
+for tool in dotnet curl docker; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        printf 'check-core-host.sh: %s is required\n' "$tool" >&2
+        exit 1
+    fi
+done
+
+mkdir -p "$ARTIFACTS"
+
+# deploy/.env is read line by line and exported, never sourced: values contain ';' and would run
+# as commands. Telemetry is switched off so the command output stays readable.
+if [[ -f "$ENV_FILE" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "${line//[[:space:]]/}" ]] && continue
+        [[ "$line" == \#* ]] && continue
+        export "$line"
+    done < "$ENV_FILE"
+fi
+export Otel__Enabled=false
+
+# --- migrate -----------------------------------------------------------------------------
+
+migrate_log="$ARTIFACTS/core-migrate.log"
+if dotnet run --project src/Shop.Core -- migrate >"$migrate_log" 2>&1; then
+    ok 'migrate exits 0'
+else
+    bad "migrate failed: $(tail -n 3 "$migrate_log" | tr '\n' ' ')"
+fi
+
+if grep -q 'migrate: 1 module(s) registered' "$migrate_log"; then
+    ok 'migrate sees the module registry (catalog)'
+else
+    bad "migrate did not report the module registry: $(grep -c 'migrate:' "$migrate_log" || true) log line(s)"
+fi
+
+if dotnet run --project src/Shop.Core -- migrate >>"$migrate_log" 2>&1; then
+    ok 'migrate is idempotent (second run exits 0)'
+else
+    bad 'the second migrate run failed'
+fi
+
+tables=$(docker compose --env-file "$ENV_FILE" -f deploy/docker-compose.yml exec -T postgres \
+    psql -U "${POSTGRES_USER:-postgres}" -d shop -tAc \
+    "select count(*) from information_schema.tables where table_schema = 'wolverine_core'" 2>/dev/null)
+tables=${tables//[[:space:]]/}
+if [[ "$tables" =~ ^[0-9]+$ ]] && (( tables > 0 )); then
+    ok "wolverine_core holds $tables table(s) after migrate"
+else
+    bad "wolverine_core has no tables after migrate (got '${tables:-<empty>}')"
+fi
+
+# --- the running host --------------------------------------------------------------------
+
+publish_dir="$ARTIFACTS/core-host"
+if dotnet publish src/Shop.Core -c Release -o "$publish_dir" -v quiet >"$ARTIFACTS/core-publish.log" 2>&1; then
+    ok 'the Core host publishes'
+else
+    bad "publish failed: $(tail -n 3 "$ARTIFACTS/core-publish.log" | tr '\n' ' ')"
+fi
+
+host_log="$ARTIFACTS/core-host.log"
+host_pid=""
+cleanup() {
+    if [[ -n "$host_pid" ]] && kill -0 "$host_pid" 2>/dev/null; then
+        kill "$host_pid" 2>/dev/null
+        wait "$host_pid" 2>/dev/null
+    fi
+}
+trap cleanup EXIT
+
+ASPNETCORE_URLS="$BASE_URL" dotnet "$publish_dir/Shop.Core.dll" >"$host_log" 2>&1 &
+host_pid=$!
+
+started=false
+for _ in $(seq 1 60); do
+    if curl -fsS -m 2 "$BASE_URL/health/live" >/dev/null 2>&1; then
+        started=true
+        break
+    fi
+    if ! kill -0 "$host_pid" 2>/dev/null; then
+        break
+    fi
+    sleep 1
+done
+
+if [[ "$started" != true ]]; then
+    bad "the host did not answer /health/live within 60s: $(tail -n 5 "$host_log" | tr '\n' ' ')"
+else
+    ok "the host answers /health/live on $BASE_URL"
+
+    ready_status=$(curl -s -o /dev/null -w '%{http_code}' -m 5 "$BASE_URL/health/ready")
+    if [[ "$ready_status" == "200" ]]; then
+        ok '/health/ready answers 200'
+    else
+        bad "/health/ready answered $ready_status"
+    fi
+fi
+
+cleanup
+host_pid=""
+
+if [[ $failures -ne 0 ]]; then
+    # The exception header is at the top of the log, the useful tail is at the bottom: print both
+    # so the annotation published by infra.yml carries the reason without the action logs.
+    for excerpt in "$migrate_log" "$host_log" "$ARTIFACTS/core-publish.log"; do
+        [[ -s "$excerpt" ]] || continue
+        printf '\n---- %s (first 12 lines)\n' "${excerpt#"$ROOT/"}"
+        head -n 12 "$excerpt" | cut -c1-400 | sed 's/^/   | /'
+    done
+    printf '\n%d core host check(s) failed\n' "$failures" >&2
+    exit 1
+fi
+
+printf 'core host checks hold\n'
