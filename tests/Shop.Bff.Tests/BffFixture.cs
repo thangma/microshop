@@ -7,6 +7,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Http;
+using Shop.Bff.Mobile;
+using Shop.Bff.Web;
 using Shop.BuildingBlocks.Auth;
 using Xunit;
 

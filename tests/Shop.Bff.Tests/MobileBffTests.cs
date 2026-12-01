@@ -85,7 +85,7 @@ public sealed class MobileBffTests(MobileBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart").Last();
+        RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart")[^1];
 
         forwarded.Path.ShouldBe("/api/v1/cart");
         forwarded.Authorization.ShouldBe("Bearer test-token");
@@ -114,7 +114,7 @@ public sealed class MobileBffTests(MobileBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await fixture.ReadAsync(response)).GetProperty("status").GetString().ShouldBe("Confirmed");
-        fixture.Core.RequestsTo("/api/v1/orders").Last().Path
+        fixture.Core.RequestsTo("/api/v1/orders")[^1].Path
             .ShouldBe("/api/v1/orders/0193f2a0-7b1c-7c3e-9a4e-1f2b3c4d5e01");
     }
 }

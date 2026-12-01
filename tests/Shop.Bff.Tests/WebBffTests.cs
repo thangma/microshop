@@ -155,7 +155,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await fixture.ReadAsync(response)).GetProperty("status").GetString().ShouldBe("Open");
 
-        RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart").Last();
+        RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart")[^1];
 
         forwarded.Method.ShouldBe("GET");
         forwarded.Path.ShouldBe("/api/v1/cart");
@@ -178,7 +178,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
         (await fixture.ReadAsync(response)).GetProperty("orderId").GetGuid()
             .ShouldBe(Guid.Parse("0193f2a0-7b1c-7c3e-9a4e-1f2b3c4d5e01"));
 
-        RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart/checkout").Last();
+        RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart/checkout")[^1];
 
         forwarded.Method.ShouldBe("POST");
         forwarded.IdempotencyKey.ShouldBe("key-1");
@@ -193,7 +193,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
         using HttpResponseMessage response = await fixture.SendAsync(HttpMethod.Get, "/bff/web/orders?page=2&pageSize=5");
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        fixture.Core.RequestsTo("/api/v1/orders").Last().Path.ShouldBe("/api/v1/orders?page=2&pageSize=5");
+        fixture.Core.RequestsTo("/api/v1/orders")[^1].Path.ShouldBe("/api/v1/orders?page=2&pageSize=5");
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
             role: null);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        fixture.Search.RequestsTo("/api/v1/search/products").Last().Path
+        fixture.Search.RequestsTo("/api/v1/search/products")[^1].Path
             .ShouldBe("/api/v1/search/products?q=grinder");
     }
 
@@ -223,7 +223,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart/items").Last();
+        RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart/items")[^1];
 
         forwarded.Method.ShouldBe("PUT");
         forwarded.Path.ShouldBe("/api/v1/cart/items/0193f2a0-7b1c-7c3e-9a4e-1f2b3c4d5e01");
