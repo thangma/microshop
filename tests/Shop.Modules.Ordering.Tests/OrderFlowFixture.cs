@@ -3,6 +3,7 @@ using System.Text;
 using JasperFx;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -104,11 +105,24 @@ public sealed class OrderFlowFixture : IAsyncLifetime
         builder.Services.AddPaymentService(builder.Configuration);
 
         _app = builder.Build();
-        // A 500 that the test host answers as a bare problem document tells CI nothing; the developer
-        // page puts the exception and its stack into the body, which is the only part of a failed
-        // test a CI log keeps.
-        _app.UseDeveloperExceptionPage();
         _app.UseShopProblemDetails();
+
+        // Registered inside the problem handler, which turns every exception into a bare 500: this
+        // test-only step puts the exception into the body instead, and the assertion prints it, so a
+        // failure in CI names its cause instead of the status it produced.
+        _app.Use(async (context, next) =>
+        {
+            try
+            {
+                await next(context);
+            }
+            catch (Exception ex)
+            {
+                context.Response.Clear();
+                context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                await context.Response.WriteAsync(ex.ToString());
+            }
+        });
         _app.MapCatalogEndpoints();
         _app.MapCartEndpoints();
         _app.MapOrderingEndpoints();
