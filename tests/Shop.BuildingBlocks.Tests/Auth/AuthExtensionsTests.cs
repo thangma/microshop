@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -40,7 +41,7 @@ public sealed class AuthExtensionsTests
     }
 
     [Fact]
-    public async Task AddShopAuth_NamesPoliciesAfterRoleNames()
+    public async Task AddShopAuth_AdminPolicyRequiresTheAdminRole()
     {
         await using ServiceProvider provider = BuildProvider();
         IAuthorizationPolicyProvider policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
@@ -48,6 +49,7 @@ public sealed class AuthExtensionsTests
         AuthorizationPolicy? admin = await policies.GetPolicyAsync(ShopRoles.AdminPolicy);
 
         admin.ShouldNotBeNull();
-        admin.Roles.ShouldContain(ShopRoles.Admin);
+        admin.Requirements.ShouldContain(requirement =>
+            requirement is RolesAuthorizationRequirement roles && roles.AllowedRoles.Contains(ShopRoles.Admin));
     }
 }
