@@ -14,6 +14,19 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
     [Fact]
     public async Task WhatAHandledCheckoutLeavesBehind()
     {
+        HttpRequestMessage behavior = new(HttpMethod.Put, "/api/v1/payment/mock/behavior")
+        {
+            Content = JsonContent.Create(new { mode = "timeout", failRate = 0.0, delayMs = 0 }),
+        };
+        behavior.Headers.Add("X-Test-Roles", "admin");
+
+        using HttpResponseMessage behaved = await fixture.Client.SendAsync(behavior);
+
+        if (!behaved.IsSuccessStatusCode)
+        {
+            Assert.Fail($"behavior: {(int)behaved.StatusCode} {await behaved.Content.ReadAsStringAsync()}");
+        }
+
         HttpRequestMessage create = new(HttpMethod.Post, "/api/v1/catalog/products")
         {
             Content = JsonContent.Create(new
@@ -51,7 +64,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
             "VND");
 
         await fixture.Bus.PublishAsync(checkout);
-        await Task.Delay(10000);
+        await Task.Delay(12000);
 
         List<string> found = [];
 
@@ -67,7 +80,8 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
                      "select count(*) from wolverine_core.wolverine_outgoing_envelopes",
                      "select count(*) from wolverine_core.wolverine_dead_letters",
                      "select state from wolverine_core.order_saga where id = @id",
-                     "select string_agg(distinct message_type, ',') from wolverine_core.wolverine_incoming_envelopes",
+                     "select string_agg(message_type || '@' || coalesce(execution_time::text, 'now'), ',') from wolverine_core.wolverine_incoming_envelopes",
+                     "select string_agg(message_type, ',') from wolverine_core.wolverine_outgoing_envelopes",
                      "select string_agg(message_type || ' => ' || exception_message, ' || ') from wolverine_core.wolverine_dead_letters",
                  ])
         {
