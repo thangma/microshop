@@ -1,0 +1,55 @@
+# Continuous integration.
+#
+# Runs the same Gate A commands a developer runs locally (docs/TESTING.md section 1).
+# The local `./scripts/verify.sh` stays authoritative; CI only proves the checks pass
+# on a clean machine, which is also how agents without a local .NET SDK verify work.
+#
+# No harness or agent vendor is involved: this is plain `dotnet` plus a shell script.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate-a:
+    name: gate A (static and in-process)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up .NET (version from global.json)
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore Shop.sln
+
+      - name: Build (warnings are errors)
+        run: dotnet build Shop.sln -warnaserror --no-restore
+
+      - name: Format check
+        run: dotnet format Shop.sln --verify-no-changes --no-restore
+
+      - name: Harness-neutral agent docs (Gate A item 7)
+        run: ./scripts/check-agent-docs.sh
+
+      # Tests are added in P0.2/P0.3; this step becomes active with the first test project
+      # and then runs `dotnet test Shop.sln --filter "Category!=E2E" --no-build`.

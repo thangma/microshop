@@ -1,0 +1,11 @@
+# Progress
+
+One line per completed task: `YYYY-MM-DD HH:MM | <task id> | <agent or harness> | <what changed> | <verify result>`.
+
+| When (UTC) | Task | Agent / harness | What changed | Verify |
+|---|---|---|---|---|
+| 2026-12-01 03:57 | P0.1 | Arena agent (bash + GitHub Actions) | Solution skeleton: `Shop.sln` (18 projects, references per CONVENTIONS 3/4), `global.json`, `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `.gitignore`, `.dockerignore`, `README.md`, minimal hosts with `/health/live` on `Shop.Core`, CI workflow | `dotnet build Shop.sln -warnaserror` + `dotnet format --verify-no-changes` + `./scripts/check-agent-docs.sh` all green in CI run [46572067823](https://github.com/thangma/microshop/actions/runs/46572067823) (no local .NET SDK in the authoring sandbox, see `docs/QUESTIONS.md`) |
+
+## Notes
+
+- The build was verified on a clean GitHub runner rather than locally; the environment the task was authored in has no .NET SDK and cannot download one. `./scripts/verify.sh` (P0.4) remains the authoritative gate and the CI job only mirrors Gate A items 1, 2 and 7.

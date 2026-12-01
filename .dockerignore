@@ -1,0 +1,28 @@
+# Build output
+**/bin/
+**/obj/
+**/TestResults/
+**/node_modules/
+**/.next/
+**/artifacts/
+
+# VCS, editor and doc noise - not needed inside images
+.git/
+.gitignore
+.github/
+.vs/
+.idea/
+.vscode/
+**/*.user
+**/*.md
+
+# Secrets: compose reads deploy/.env from the host, it must never enter an image
+deploy/.env
+.env
+.env.*
+!.env.example
+!deploy/.env.example
+
+# Local state
+**/*.log
+.DS_Store
