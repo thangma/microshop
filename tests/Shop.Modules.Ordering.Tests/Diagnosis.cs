@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Shop.Modules.Ordering.Tests;
 
-/// <summary>TEMPORARY: reports what a handled checkout leaves behind, then fails with it.</summary>
+/// <summary>TEMPORARY: reports which handler chains ran for a checkout, then fails with it.</summary>
 [Trait("Category", "Integration")]
 [Collection(OrderFlowGroup.Name)]
 public sealed class Diagnosis(OrderFlowFixture fixture)
@@ -31,41 +31,74 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
 
         try
         {
-            await fixture.Bus.InvokeAsync(checkout);
-            invoked = "invoked";
+            await fixture.Bus.PublishAsync(checkout);
+            invoked = "published";
         }
         catch (Exception ex)
         {
-            invoked = $"threw {ex.GetType().Name}: {ex.Message}";
+            invoked = $"publish threw {ex.GetType().Name}: {ex.Message}";
         }
+
+        await Task.Delay(5000);
+
+        int orders;
+        bool mine;
 
         using (AsyncServiceScope scope = fixture.Services.CreateAsyncScope())
         {
             OrderingDbContext db = scope.ServiceProvider.GetRequiredService<OrderingDbContext>();
-            int orders = await db.Orders.CountAsync();
-            bool mine = await db.Orders.AnyAsync(order => order.Id == orderId);
+            orders = await db.Orders.CountAsync();
+            mine = await db.Orders.AnyAsync(order => order.Id == orderId);
+        }
 
-            await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        List<string> found = [invoked, $"orders={orders}", $"mine={mine}"];
+
+        await using (var connection = new NpgsqlConnection(fixture.ConnectionString))
+        {
             await connection.OpenAsync();
 
-            await using var command = new NpgsqlCommand("select message_type, exception_message, exception_type from wolverine_core.wolverine_dead_letters", connection);
-            List<string> dead = [];
-
-            try
+            foreach (string query in (string[])
+                     [
+                         "select count(*) from catalog.reservations where order_id = @id",
+                         "select count(*) from payment.payments where order_id = @id",
+                         "select count(*) from ordering.order_lines where order_id = @id",
+                     ])
             {
-                await using NpgsqlDataReader reader = await command.ExecuteReaderAsync();
+                found.Add(await ScalarAsync(connection, query, orderId));
+            }
+
+            await using (var tables = new NpgsqlCommand(
+                             "select table_schema || '.' || table_name from information_schema.tables where table_schema = 'wolverine_core' order by table_name",
+                             connection))
+            {
+                await using NpgsqlDataReader reader = await tables.ExecuteReaderAsync();
+                List<string> names = [];
 
                 while (await reader.ReadAsync())
                 {
-                    dead.Add($"{reader.GetString(0)} {reader.GetString(2)} {reader.GetString(1)}");
+                    names.Add(reader.GetString(0));
                 }
-            }
-            catch (Exception ex)
-            {
-                dead.Add($"dead-letter read failed: {ex.GetType().Name} {ex.Message}");
-            }
 
-            Assert.Fail($"invoke: {invoked}; orders={orders} mine={mine}; dead={string.Join(" || ", dead)}");
+                found.Add($"wolverine_core tables: {string.Join(", ", names)}");
+            }
+        }
+
+        Assert.Fail(string.Join("; ", found));
+    }
+
+    private static async Task<string> ScalarAsync(NpgsqlConnection connection, string query, Guid orderId)
+    {
+        try
+        {
+            await using var command = new NpgsqlCommand(query, connection);
+            command.Parameters.AddWithValue("id", orderId);
+            object? value = await command.ExecuteScalarAsync();
+
+            return $"{query} -> {value ?? 0}";
+        }
+        catch (Exception ex)
+        {
+            return $"{query} -> {ex.GetType().Name}: {ex.Message}";
         }
     }
 }
