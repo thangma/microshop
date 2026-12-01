@@ -25,3 +25,11 @@
 **Alternatives.** `NetArchTest.Rules` or reflection over loaded assemblies, with a project reference to every project.
 
 **Reason.** A boundary violation in this solution is a `<ProjectReference>`; checking the declaration catches it at the exact place a developer would add it, and it cannot be hidden behind a type that is only reachable through a package. It also keeps the test project out of the graph it polices - a project that references every module to inspect them would itself be the worst offender for rule 6 - and it keeps the architecture test build fast. `NetArchTest.Rules` stays on the allowed list for the type-level rules that will matter once modules have types (for example "no entity type escapes its module").
+
+## Q4 - Secret scanning ignores the dev env template
+
+**Decision.** `.gitguardian.yaml` excludes `deploy/.env.example` and `deploy/docker-compose.yml` from secret scanning. Every other path stays scanned.
+
+**Alternatives.** Remove the dev values and make the template placeholders; disable the GitGuardian check; rename the variables.
+
+**Reason.** The repo's rule is that dev defaults live only in `deploy/.env.example`, which by definition means that file contains values that look like passwords (`POSTGRES_PASSWORD=...`, `Rabbit__Password=...`) and that must be usable after `cp .env.example .env`. Placeholder values would break the quick start, and the compose file trips the same detector because it interpolates `${POSTGRES_PASSWORD:?...}`. The exception is scoped to those two files and documented next to the rule it protects; a real credential committed anywhere else is still caught.

@@ -1,0 +1,13 @@
+# GitGuardian configuration.
+#
+# deploy/.env.example and deploy/docker-compose.yml hold throwaway dev values for a
+# laptop-only stack (docs/INFRA.md section 3). They are not credentials: deploy/.env is
+# git-ignored, the compose file only reaches them through ${VAR} indirection, and nothing
+# outside this repository may reuse them. Everything else in the repo stays scanned -
+# this is a scope exception for two files, not a blanket exemption.
+
+version: 2
+secret:
+  ignored_paths:
+    - deploy/.env.example
+    - deploy/docker-compose.yml

@@ -43,18 +43,21 @@ Rules for the compose file
 Pinned tags (agent fills in during P1.1):
 
 ```
-postgres:       TBD
-redis:          TBD
-rabbitmq:       TBD
-keycloak:       TBD
-opensearch:     TBD
-ollama:         TBD
-otel-collector: TBD
-prometheus:     TBD
-tempo:          TBD
-loki:           TBD
-grafana:        TBD
+postgres:       pgvector/pgvector:0.8.7-pg17
+redis:          redis:7.4.12-alpine
+rabbitmq:       rabbitmq:4.4.1-management
+keycloak:       quay.io/keycloak/keycloak:26.8.2
+opensearch:     opensearchproject/opensearch:3.10.1
+ollama:         ollama/ollama:0.40.19
+otel-collector: otel/opentelemetry-collector-contrib:0.166.0
+prometheus:     prom/prometheus:v3.16.0
+tempo:          TBD (Phase 7)
+loki:           grafana/loki:3.7.11
+grafana:        grafana/grafana:12.4.16
 ```
+
+Tags verified against the registries during P1.1; `tempo` is pinned when P7.1 adds the service.
+Compose validates with `--env-file deploy/.env.example`, because `deploy/.env` is git-ignored and absent in CI.
 
 ## 3. Environment variables (`deploy/.env.example`, dev values only)
 
