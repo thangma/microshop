@@ -52,8 +52,8 @@ else
     bad "migrate failed: $(tail -n 3 "$migrate_log" | tr '\n' ' ')"
 fi
 
-if grep -q 'migrate: 2 module(s) registered' "$migrate_log"; then
-    ok 'migrate sees the module registry (catalog, cart)'
+if grep -q 'migrate: 3 module(s) registered' "$migrate_log"; then
+    ok 'migrate sees the module registry (catalog, cart, ordering)'
 else
     bad "migrate did not report the module registry: $(grep -c 'migrate:' "$migrate_log" || true) log line(s)"
 fi
@@ -96,6 +96,17 @@ if [[ "${cart_tables:-0}" == "4" ]]; then
     ok 'migrate created the four cart tables'
 else
     bad "cart schema is missing tables after migrate (found ${cart_tables:-0} of 4)"
+fi
+
+# Ordering owns orders and their lines (docs/ARCHITECTURE.md section 4), plus its own history table.
+ordering_tables=$(docker compose --env-file "$ENV_FILE" -f deploy/docker-compose.yml exec -T postgres \
+    psql -U "${POSTGRES_USER:-postgres}" -d shop -tAc \
+    "select count(*) from information_schema.tables where table_schema = 'ordering' and table_name in ('orders', 'order_lines', '__ef_migrations')" 2>/dev/null)
+ordering_tables=${ordering_tables//[[:space:]]/}
+if [[ "${ordering_tables:-0}" == "3" ]]; then
+    ok 'migrate created ordering.orders, ordering.order_lines and the EF history table'
+else
+    bad "ordering schema is missing tables after migrate (found ${ordering_tables:-0} of 3)"
 fi
 
 # --- seed --------------------------------------------------------------------------------

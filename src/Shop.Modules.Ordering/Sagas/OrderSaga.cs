@@ -1,0 +1,270 @@
+using Shop.Messages.Cart;
+using Shop.Messages.Catalog;
+using Shop.Messages.Ordering;
+using Shop.Messages.Payment;
+using Wolverine;
+using Wolverine.Persistence.Sagas;
+
+namespace Shop.Modules.Ordering.Sagas;
+
+/// <summary>Where an order is in the workflow of docs/ARCHITECTURE.md section 7.</summary>
+internal enum OrderSagaState
+{
+    AwaitingStock,
+
+    AwaitingPayment,
+
+    Releasing,
+
+    Confirmed,
+
+    Cancelled,
+}
+
+/// <summary>
+/// The orchestrator of docs/ARCHITECTURE.md section 7: one handler per row of that table. The saga
+/// owns no business data - <c>OrderHandler</c> creates the order row from the same message - and every
+/// handler only decides what happens next, returning the messages to send so the saga state and its
+/// consequences commit in one transaction through the outbox.
+/// </summary>
+public sealed class OrderSaga : Saga
+{
+    public Guid Id { get; set; }
+
+    internal OrderSagaState State { get; set; } = OrderSagaState.AwaitingStock;
+
+    internal string CustomerId { get; set; } = string.Empty;
+
+    internal string? CancelReason { get; set; }
+
+    internal List<OrderedLine> Lines { get; set; } = [];
+
+    internal decimal Total { get; set; }
+
+    internal string Currency { get; set; } = "VND";
+
+    /// <summary>Starts the saga: ask for the stock and arm the overall timeout.</summary>
+    /// <param name="message">The checkout that starts an order.</param>
+    /// <param name="options">Timeouts.</param>
+    /// <returns>The new saga and what to send next.</returns>
+    public static (OrderSaga, OutgoingMessages) Start(
+        [SagaIdentityFrom(nameof(CheckoutRequested.OrderId))] CheckoutRequested message,
+        OrderingOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var saga = new OrderSaga
+        {
+            Id = message.OrderId,
+            State = OrderSagaState.AwaitingStock,
+            CustomerId = message.CustomerId,
+            Lines = [.. message.Lines.Select(line => new OrderedLine(line.ProductId, line.Quantity))],
+            Total = message.Total,
+            Currency = message.Currency,
+        };
+
+        return (saga,
+        [
+            new ReserveStock(message.OrderId, [.. message.Lines.Select(line => new StockLine(line.ProductId, line.Quantity))]),
+            new OrderSagaTimeout(message.OrderId, options.SagaTimeout),
+        ]);
+    }
+
+    /// <summary>
+    /// A second <c>CheckoutRequested</c> for an order the saga already runs. Checkout is idempotent per
+    /// key (S5) and delivery is at-least-once (S6), so this is a normal message that changes nothing.
+    /// </summary>
+    /// <param name="message">The repeated checkout.</param>
+    public void Handle([SagaIdentityFrom(nameof(CheckoutRequested.OrderId))] CheckoutRequested message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+    }
+
+    /// <summary>Stock is held: charge the customer and arm the payment timeout.</summary>
+    /// <param name="message">The reservation.</param>
+    /// <param name="options">Timeouts.</param>
+    /// <returns>What to send next.</returns>
+    public OutgoingMessages Handle(
+        [SagaIdentityFrom(nameof(StockReserved.OrderId))] StockReserved message,
+        OrderingOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (State != OrderSagaState.AwaitingStock)
+        {
+            return [];
+        }
+
+        State = OrderSagaState.AwaitingPayment;
+
+        return
+        [
+            new AuthorizePayment(Id, CustomerId, Total, Currency),
+            new OrderPaymentTimeout(Id, options.PaymentTimeout),
+        ];
+    }
+
+    /// <summary>Nothing is in stock: cancel the order.</summary>
+    /// <param name="message">The failed reservation.</param>
+    /// <returns>What to send next.</returns>
+    public OutgoingMessages Handle(
+        [SagaIdentityFrom(nameof(StockReservationFailed.OrderId))] StockReservationFailed message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (State != OrderSagaState.AwaitingStock)
+        {
+            return [];
+        }
+
+        CancelReason = "OutOfStock";
+        State = OrderSagaState.Cancelled;
+        MarkCompleted();
+
+        return [new OrderCancelled(Id, CustomerId, "OutOfStock")];
+    }
+
+    /// <summary>Paid: confirm the order. An authorization that arrives after a release is voided instead.</summary>
+    /// <param name="message">The authorization.</param>
+    /// <returns>What to send next.</returns>
+    public OutgoingMessages Handle(
+        [SagaIdentityFrom(nameof(PaymentAuthorized.OrderId))] PaymentAuthorized message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (State == OrderSagaState.Releasing)
+        {
+            // The customer was already being refunded when the payment went through: undo it and keep
+            // waiting for the stock release that ends the saga (S3).
+            return [new VoidPayment(Id)];
+        }
+
+        if (State != OrderSagaState.AwaitingPayment)
+        {
+            return [];
+        }
+
+        State = OrderSagaState.Confirmed;
+        MarkCompleted();
+
+        List<OrderedLine> lines = [.. Lines];
+
+        return [new OrderConfirmed(Id, CustomerId, lines)];
+    }
+
+    /// <summary>The payment was declined: give the stock back.</summary>
+    /// <param name="message">The decline.</param>
+    /// <returns>What to send next.</returns>
+    public OutgoingMessages Handle([SagaIdentityFrom(nameof(PaymentFailed.OrderId))] PaymentFailed message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return Release("PaymentFailed");
+    }
+
+    /// <summary>The payment never arrived: give the stock back.</summary>
+    /// <param name="timeout">The payment timeout.</param>
+    /// <returns>What to send next.</returns>
+    public OutgoingMessages Handle(
+        [SagaIdentityFrom(nameof(OrderPaymentTimeout.OrderId))] OrderPaymentTimeout timeout)
+    {
+        ArgumentNullException.ThrowIfNull(timeout);
+
+        return Release("PaymentTimeout");
+    }
+
+    /// <summary>The order ran out of time as a whole: cancel it and give the stock back.</summary>
+    /// <param name="timeout">The overall timeout.</param>
+    /// <returns>What to send next.</returns>
+    public OutgoingMessages Handle(
+        [SagaIdentityFrom(nameof(OrderSagaTimeout.OrderId))] OrderSagaTimeout timeout)
+    {
+        ArgumentNullException.ThrowIfNull(timeout);
+
+        return Release("SagaTimeout");
+    }
+
+    /// <summary>The stock is back: the order is cancelled with the reason it was released for.</summary>
+    /// <param name="message">The release.</param>
+    /// <returns>What to send next.</returns>
+    public OutgoingMessages Handle(
+        [SagaIdentityFrom(nameof(StockReleased.OrderId))] StockReleased message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (State != OrderSagaState.Releasing)
+        {
+            return [];
+        }
+
+        string reason = CancelReason ?? "SagaTimeout";
+
+        State = OrderSagaState.Cancelled;
+        MarkCompleted();
+
+        return [new OrderCancelled(Id, CustomerId, reason)];
+    }
+
+    /// <summary>
+    /// An authorization for an order whose saga is gone. Nothing happens here: the order already
+    /// reached a final state, and a cancelled order voided its payment while the saga was still
+    /// releasing (docs/QUESTIONS.md Q14 explains why voiding from here would be wrong).
+    /// </summary>
+    /// <param name="message">The late authorization.</param>
+    public static void NotFound([SagaIdentityFrom(nameof(PaymentAuthorized.OrderId))] PaymentAuthorized message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+    }
+
+    /// <summary>A stock event for an order whose saga is gone: nothing to do.</summary>
+    /// <param name="message">The message.</param>
+    public static void NotFound([SagaIdentityFrom(nameof(StockReserved.OrderId))] StockReserved message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+    }
+
+    /// <summary>A stock event for an order whose saga is gone: nothing to do.</summary>
+    /// <param name="message">The message.</param>
+    public static void NotFound([SagaIdentityFrom(nameof(StockReleased.OrderId))] StockReleased message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+    }
+
+    /// <summary>A failed payment for an order whose saga is gone: nothing to do.</summary>
+    /// <param name="message">The message.</param>
+    public static void NotFound([SagaIdentityFrom(nameof(PaymentFailed.OrderId))] PaymentFailed message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+    }
+
+    /// <summary>A reservation failure for an order whose saga is gone: nothing to do.</summary>
+    /// <param name="message">The message.</param>
+    public static void NotFound(
+        [SagaIdentityFrom(nameof(StockReservationFailed.OrderId))] StockReservationFailed message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+    }
+
+    /// <summary>A repeated checkout for an order whose saga is gone: nothing to do.</summary>
+    /// <param name="message">The message.</param>
+    public static void NotFound([SagaIdentityFrom(nameof(CheckoutRequested.OrderId))] CheckoutRequested message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+    }
+
+    private OutgoingMessages Release(string reason)
+    {
+        if (State is OrderSagaState.Confirmed or OrderSagaState.Cancelled or OrderSagaState.Releasing)
+        {
+            // Already releasing, already finished, or a duplicate: the first answer stands.
+            return [];
+        }
+
+        CancelReason = reason;
+        State = OrderSagaState.Releasing;
+
+        return [new ReleaseStock(Id)];
+    }
+}

@@ -1,0 +1,89 @@
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Shop.BuildingBlocks.Messaging;
+using Shop.BuildingBlocks.Modules;
+using Shop.Messages.Cart;
+using Shop.Messages.Catalog;
+using Shop.Messages.Ordering;
+using Shop.Messages.Payment;
+using Shop.Modules.Ordering.Data;
+using Shop.Modules.Ordering.Endpoints;
+using Shop.Modules.Ordering.Handlers;
+using Shop.Modules.Ordering.Sagas;
+using Wolverine;
+using Wolverine.EntityFrameworkCore;
+
+namespace Shop.Modules.Ordering;
+
+/// <summary>The Ordering module: the order aggregate and the saga that drives it.</summary>
+public sealed class OrderingModule : IShopModule
+{
+    /// <inheritdoc />
+    public string Name => OrderingDbContext.Schema;
+
+    /// <inheritdoc />
+    public void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        string connectionString = configuration.GetConnectionString("Ordering") ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                "ConnectionStrings:Ordering is required: each module owns its connection (CONVENTIONS section 6).");
+        }
+
+        services.AddOptions<OrderingOptions>()
+            .Bind(configuration.GetSection(OrderingOptions.SectionName))
+            .Validate(
+                options => options.Validate().Count == 0,
+                "Ordering:PaymentTimeoutSeconds and Ordering:SagaTimeoutSeconds must be positive and the saga timeout must be the larger one.")
+            .ValidateOnStart();
+
+        // The saga state, the order row and the outgoing messages share one transaction: the saga
+        // store is the same PostgreSQL database as the module's schema.
+        services.AddDbContextWithWolverineIntegration<OrderingDbContext>(
+            options => options.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.MigrationsHistoryTable("__ef_migrations", OrderingDbContext.Schema)),
+            wolverineDatabaseSchema: MessagingOptions.DefaultSchema);
+        services.AddScoped<IModuleMigrations, OrderingMigrations>();
+    }
+
+    /// <inheritdoc />
+    public void ConfigureMessaging(WolverineOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.Discovery.IncludeAssembly(typeof(OrderHandler).Assembly);
+
+        options.PublishToShopEvents<OrderConfirmed>();
+        options.PublishToShopEvents<OrderCancelled>();
+
+        // Everything that moves an order forward: the checkout, the stock answers, the payment
+        // answers and the releases. One queue, exactly the keys this module handles.
+        options.ListenToShopEvents(
+            "ordering",
+            typeof(CheckoutRequested),
+            typeof(StockReserved),
+            typeof(StockReservationFailed),
+            typeof(StockReleased),
+            typeof(PaymentAuthorized),
+            typeof(PaymentFailed),
+            typeof(OrderConfirmed),
+            typeof(OrderCancelled));
+    }
+
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        OrderEndpoints.Map(endpoints);
+    }
+}

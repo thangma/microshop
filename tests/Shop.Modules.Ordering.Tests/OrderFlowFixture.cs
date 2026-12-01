@@ -1,0 +1,166 @@
+using System.Globalization;
+using System.Text;
+using JasperFx;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Shop.BuildingBlocks.Auth;
+using Shop.BuildingBlocks.Http;
+using Shop.BuildingBlocks.Messaging;
+using Shop.BuildingBlocks.Modules;
+using Shop.Modules.Cart;
+using Shop.Modules.Catalog;
+using Shop.Modules.Ordering;
+using Shop.Services.Payment;
+using Testcontainers.PostgreSql;
+using Testcontainers.RabbitMq;
+using Wolverine;
+using Xunit;
+
+namespace Shop.Modules.Ordering.Tests;
+
+/// <summary>
+/// The whole flow in one process: Catalog, Cart and Ordering composed the way Shop.Core composes them,
+/// plus the Payment service, over a throwaway PostgreSQL and RabbitMQ. Messages really travel through
+/// the broker, so S1 to S4 and S6 exercise the outbox, the queues and the saga exactly as the deployed
+/// stack does - only the timeouts are seconds instead of minutes.
+/// </summary>
+public sealed class OrderFlowFixture : IAsyncLifetime
+{
+    private PostgreSqlContainer? _postgres;
+
+    private RabbitMqContainer? _rabbitmq;
+
+    private WebApplication? _app;
+
+    public HttpClient Client { get; private set; } = null!;
+
+    public IMessageBus Bus { get; private set; } = null!;
+
+    internal IServiceProvider Services => _app!.Services;
+
+    public async Task InitializeAsync()
+    {
+        _postgres = new PostgreSqlBuilder("pgvector/pgvector:0.8.7-pg17")
+            .WithDatabase("shop")
+            .Build();
+        await _postgres.StartAsync();
+
+        _rabbitmq = new RabbitMqBuilder("rabbitmq:4.4.1-management")
+            .WithPortBinding(15672, true)
+            .Build();
+        await _rabbitmq.StartAsync();
+
+        Uri amqp = new(_rabbitmq.GetConnectionString());
+        string[] credentials = amqp.UserInfo.Split(':');
+
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Environment.EnvironmentName = Environments.Development;
+        builder.Logging.ClearProviders();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Catalog"] = _postgres.GetConnectionString(),
+            ["ConnectionStrings:Cart"] = _postgres.GetConnectionString(),
+            ["ConnectionStrings:Ordering"] = _postgres.GetConnectionString(),
+            ["ConnectionStrings:Payment"] = _postgres.GetConnectionString(),
+            ["ConnectionStrings:Messaging"] = _postgres.GetConnectionString(),
+            ["Messaging:Schema"] = MessagingOptions.DefaultSchema,
+            ["Messaging:Exchange"] = MessagingOptions.DefaultExchange,
+            ["Rabbit:Host"] = amqp.Host,
+            ["Rabbit:Port"] = amqp.Port.ToString(CultureInfo.InvariantCulture),
+            ["Rabbit:VirtualHost"] = "/",
+            ["Rabbit:User"] = credentials[0],
+            ["Rabbit:Password"] = credentials[1],
+
+            // Seconds instead of the production 120 s / 300 s, so S3 does not take five minutes.
+            ["Ordering:PaymentTimeoutSeconds"] = "3",
+            ["Ordering:SagaTimeoutSeconds"] = "20",
+        });
+
+        builder.Services.AddProblemDetails();
+        builder.Services
+            .AddAuthentication(TestAuthenticationHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(
+                TestAuthenticationHandler.SchemeName,
+                _ => { });
+        builder.Services.AddAuthorizationBuilder().AddShopPolicies();
+        builder.Services.AddShopMessaging(builder.Configuration, options =>
+        {
+            options.AutoBuildMessageStorageOnStartup = AutoCreate.CreateOrUpdate;
+
+            new CatalogModule().ConfigureMessaging(options);
+            new CartModule().ConfigureMessaging(options);
+            new OrderingModule().ConfigureMessaging(options);
+            PaymentService.ConfigureMessaging(options);
+        });
+
+        builder.Services.AddCatalogModule(builder.Configuration);
+        builder.Services.AddCartModule(builder.Configuration);
+        builder.Services.AddOrderingModule(builder.Configuration);
+        builder.Services.AddPaymentService(builder.Configuration);
+
+        _app = builder.Build();
+        _app.UseShopProblemDetails();
+        _app.MapCatalogEndpoints();
+        _app.MapCartEndpoints();
+        _app.MapOrderingEndpoints();
+        PaymentService.MapEndpoints(_app);
+
+        await _app.StartAsync();
+
+        using (AsyncServiceScope scope = _app.Services.CreateAsyncScope())
+        {
+            foreach (IModuleMigrations migrations in scope.ServiceProvider.GetServices<IModuleMigrations>())
+            {
+                await migrations.ApplyAsync(CancellationToken.None);
+            }
+        }
+
+        await PaymentService.MigrateAsync(_app.Services);
+
+        Bus = _app.Services.GetRequiredService<IMessageBus>();
+        Client = _app.GetTestClient();
+
+        HttpClient management = new()
+        {
+            BaseAddress = new Uri(
+                $"http://{_rabbitmq.Hostname}:{_rabbitmq.GetMappedPublicPort(15672)}",
+                UriKind.Absolute),
+        };
+        management.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}")));
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_app is not null)
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+        }
+
+        if (_rabbitmq is not null)
+        {
+            await _rabbitmq.DisposeAsync();
+        }
+
+        if (_postgres is not null)
+        {
+            await _postgres.DisposeAsync();
+        }
+    }
+}
+
+/// <summary>One host for every flow test.</summary>
+[CollectionDefinition(Name)]
+public sealed class OrderFlowGroup : ICollectionFixture<OrderFlowFixture>
+{
+    /// <summary>Collection name.</summary>
+    public const string Name = "order-flow";
+}
