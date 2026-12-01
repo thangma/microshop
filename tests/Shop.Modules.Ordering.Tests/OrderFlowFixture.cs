@@ -65,6 +65,14 @@ public sealed class OrderFlowFixture : IAsyncLifetime
 
     internal IServiceProvider Services => _app!.Services;
 
+    /// <summary>Stops the broker, so the outbox has nowhere to deliver to (S7).</summary>
+    /// <returns>A task.</returns>
+    public Task StopBrokerAsync() => _rabbitmq!.StopAsync();
+
+    /// <summary>Starts the broker again with the same ports, so the outbox can drain.</summary>
+    /// <returns>A task.</returns>
+    public Task StartBrokerAsync() => _rabbitmq!.StartAsync();
+
     public async Task InitializeAsync()
     {
         _postgres = new PostgreSqlBuilder("pgvector/pgvector:0.8.7-pg17")

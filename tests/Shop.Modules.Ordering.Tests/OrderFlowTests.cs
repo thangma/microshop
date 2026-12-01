@@ -115,6 +115,46 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task S7_TheBrokerGoesDownDuringCheckout_AndTheOutboxStillFinishesTheOrder()
+    {
+        Guid productId = await CreateProductAsync(onHand: 6, price: 30000m);
+        var customer = "alice-s7";
+
+        await AddItemAsync(customer, productId, 2);
+
+        Guid orderId;
+
+        await fixture.StopBrokerAsync();
+
+        try
+        {
+            // The checkout commits to the cart database and to the outbox; the broker is gone, so
+            // nothing is delivered yet - and the caller still gets its order id.
+            orderId = await CheckoutAsync(customer);
+
+            using HttpResponseMessage early = await fixture.Client.SendAsync(
+                As(customer, HttpMethod.Get, $"{_ordersPath}/{orderId}"));
+
+            early.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+        finally
+        {
+            await fixture.StartBrokerAsync();
+        }
+
+        // Nothing was lost: once the broker is back the outbox drains, the saga runs and the order
+        // finishes exactly as it would have without the outage.
+        JsonElement order = await WaitForOrderAsync(customer, orderId,
+            candidate => candidate.GetProperty("status").GetString() != "Pending",
+            seconds: 90);
+
+        order.GetProperty("status").GetString().ShouldBe("Confirmed");
+        (await WaitForOnHandAsync(productId, 4)).GetProperty("onHand").GetInt32().ShouldBe(4);
+        (await WaitForCartAsync(customer, candidate => candidate.GetProperty("items").GetArrayLength() == 0))
+            .GetProperty("items").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
     public async Task S4_QuantityAboveStock_CancelsTheOrderOutOfStock()
     {
         Guid productId = await CreateProductAsync(onHand: 1, price: 70000m);
@@ -216,23 +256,29 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
     private Task<JsonElement> WaitForOnHandAsync(Guid productId, int expected) =>
         WaitForAsync($"{_productsPath}/{productId}", candidate => candidate.GetProperty("onHand").GetInt32() == expected);
 
-    private Task<JsonElement> WaitForOrderAsync(string customer, Guid orderId, Func<JsonElement, bool> done) =>
+    private Task<JsonElement> WaitForOrderAsync(
+        string customer,
+        Guid orderId,
+        Func<JsonElement, bool> done,
+        int seconds = 30) =>
         WaitForAsync(
             _ordersPath,
             candidate =>
                 candidate.TryGetProperty("status", out JsonElement status)
                 && done(candidate),
             orderId,
-            customer);
+            customer,
+            seconds);
 
     private async Task<JsonElement> WaitForAsync(
         string path,
         Func<JsonElement, bool> done,
         Guid? orderId = null,
-        string? customer = null)
+        string? customer = null,
+        int seconds = 30)
     {
         string url = orderId is null ? path : $"{path}/{orderId}";
-        DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(seconds);
         JsonElement last = default;
         var refused = "(no answer)";
 
