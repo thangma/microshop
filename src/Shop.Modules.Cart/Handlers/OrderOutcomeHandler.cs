@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Shop.Messages.Ordering;
 using Shop.Modules.Cart.Data;
 using Wolverine.Attributes;
@@ -27,10 +28,12 @@ public static class OrderOutcomeHandler
             return;
         }
 
-        if (cart.Items.Count > 0)
-        {
-            db.Items.RemoveRange(cart.Items);
-        }
+        // A set-based delete: delivery is at-least-once, and a duplicate that finds the lines already
+        // gone must not become a row-count concurrency exception on its way to the dead letter queue.
+        await db.Items
+            .Where(item => item.CartId == cart.Id)
+            .ExecuteDeleteAsync(CancellationToken.None)
+            .ConfigureAwait(false);
 
         cart.Status = CartStatus.Open;
         cart.DiscountCode = null;

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shop.BuildingBlocks.Messaging;
 using Shop.BuildingBlocks.Modules;
 using Shop.Messages.Cart;
@@ -45,6 +46,11 @@ public sealed class OrderingModule : IShopModule
                 options => options.Validate().Count == 0,
                 "Ordering:PaymentTimeoutSeconds and Ordering:SagaTimeoutSeconds must be positive and the saga timeout must be the larger one.")
             .ValidateOnStart();
+
+        // The saga takes the bound instance, not IOptions: the deadlines it writes must be the
+        // configured ones, and an unregistered concrete type resolves to a default instance instead
+        // (which is how the timeouts silently stayed at 120 s and 300 s while the tests asked for 3 s).
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<OrderingOptions>>().Value);
 
         // The saga state, the order row and the outgoing messages share one transaction: the saga
         // store is the same PostgreSQL database as the module's schema.

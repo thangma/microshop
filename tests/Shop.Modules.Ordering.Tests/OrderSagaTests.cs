@@ -29,6 +29,7 @@ public sealed class OrderSagaTests
     {
         PaymentTimeoutSeconds = 120,
         SagaTimeoutSeconds = 300,
+        TombstoneSeconds = 60,
     };
 
     [Fact]
@@ -90,11 +91,15 @@ public sealed class OrderSagaTests
 
         OutgoingMessages sent = await saga.Handle(
             new StockReservationFailed(_orderId, "OutOfStock", [_productId]),
+            _options,
             orders,
             CancellationToken.None);
 
         saga.State.ShouldBe(OrderSagaState.Cancelled);
-        saga.IsCompleted().ShouldBeTrue();
+
+        // The row outlives the decision by the tombstone window, which is what voids a late payment.
+        saga.IsCompleted().ShouldBeFalse();
+        orders.Deadlines.Last().Timer.ShouldBe(OrderTimer.Order);
 
         orders.Statuses.ShouldBe([new RecordedStatus(_orderId, OrderStatus.Cancelled, "OutOfStock")]);
 
@@ -115,11 +120,12 @@ public sealed class OrderSagaTests
 
         OutgoingMessages sent = await saga.Handle(
             new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m),
+            _options,
             orders,
             CancellationToken.None);
 
         saga.State.ShouldBe(OrderSagaState.Confirmed);
-        saga.IsCompleted().ShouldBeTrue();
+        saga.IsCompleted().ShouldBeFalse();
 
         orders.Statuses.ShouldBe([new RecordedStatus(_orderId, OrderStatus.Confirmed, null)]);
 
@@ -165,6 +171,27 @@ public sealed class OrderSagaTests
     }
 
     [Fact]
+    public async Task SagaTimeout_DeletesTheTombstoneOfAFinishedOrder()
+    {
+        var orders = new RecordingOrders();
+        (Order saga, _) = await StartedAsync(Checkout(2), orders);
+
+        await saga.Handle(new StockReserved(_orderId), _options, orders, CancellationToken.None);
+        await saga.Handle(
+            new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m),
+            _options,
+            orders,
+            CancellationToken.None);
+
+        saga.State.ShouldBe(OrderSagaState.Confirmed);
+        saga.IsCompleted().ShouldBeFalse();
+
+        saga.Handle(new OrderSagaTimeout(_orderId, TimeSpan.FromSeconds(60))).ShouldBeEmpty();
+
+        saga.IsCompleted().ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task SagaTimeout_ReleasesTheStockEvenBeforeThePaymentWasAsked()
     {
         var orders = new RecordingOrders();
@@ -186,10 +213,9 @@ public sealed class OrderSagaTests
         await saga.Handle(new StockReserved(_orderId), _options, orders, CancellationToken.None);
         saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
 
-        OutgoingMessages sent = await saga.Handle(new StockReleased(_orderId), orders, CancellationToken.None);
+        OutgoingMessages sent = await saga.Handle(new StockReleased(_orderId), _options, orders, CancellationToken.None);
 
         saga.State.ShouldBe(OrderSagaState.Cancelled);
-        saga.IsCompleted().ShouldBeTrue();
         sent.OfType<OrderCancelled>().ShouldHaveSingleItem().Reason.ShouldBe("PaymentFailed");
 
         orders.Statuses.ShouldBe([new RecordedStatus(_orderId, OrderStatus.Cancelled, "PaymentFailed")]);
@@ -206,6 +232,7 @@ public sealed class OrderSagaTests
 
         OutgoingMessages sent = await saga.Handle(
             new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m),
+            _options,
             orders,
             CancellationToken.None);
 
@@ -230,11 +257,13 @@ public sealed class OrderSagaTests
         (await saga.Handle(new StockReserved(_orderId), _options, orders, CancellationToken.None)).ShouldBeEmpty();
         await saga.Handle(
             new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m),
+            _options,
             orders,
             CancellationToken.None);
 
         (await saga.Handle(
             new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m),
+            _options,
             orders,
             CancellationToken.None)).ShouldBeEmpty();
 
@@ -315,6 +344,13 @@ public sealed class OrderSagaTests
 
             Created.Add(checkout.OrderId);
             Deadlines.Add(new RecordedDeadline(OrderTimer.Order, checkout.OrderId, orderDeadline));
+
+            return Task.CompletedTask;
+        }
+
+        public Task ArmOrderAsync(Guid orderId, DateTimeOffset orderDeadline, CancellationToken cancellationToken)
+        {
+            Deadlines.Add(new RecordedDeadline(OrderTimer.Order, orderId, orderDeadline));
 
             return Task.CompletedTask;
         }

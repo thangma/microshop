@@ -93,9 +93,11 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         order.GetProperty("cancelReason").GetString().ShouldBe("PaymentTimeout");
         (await WaitForOnHandAsync(productId, 4)).GetProperty("onHand").GetInt32().ShouldBe(4);
 
-        // The authorization that was in flight arrives after the release: it must be voided, not
-        // confirmed, and the customer keeps the 4 units free for another order.
-        await fixture.Bus.InvokeAsync(new PaymentAuthorized(orderId, Guid.CreateVersion7(), 120000m));
+        // The authorization that was still in flight arrives after the release - the same charge
+        // delivered once the mock answers again. It must be voided, not confirmed, and the customer
+        // keeps the 4 units free for another order (docs/TESTING.md S3: "if mode flips").
+        await SetBehaviorAsync("success", 0, 0);
+        await fixture.Bus.InvokeAsync(new AuthorizePayment(orderId, customer, 120000m, "VND"));
 
         JsonElement payment = await WaitForAsync(
             $"/api/v1/payment/payments/{orderId}",
@@ -103,7 +105,6 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
 
         payment.GetProperty("state").GetString().ShouldBe("Voided");
 
-        await SetBehaviorAsync("success", 0, 0);
         await AddItemAsync(customer, productId, 4);
 
         Guid second = await CheckoutAsync(customer);

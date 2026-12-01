@@ -14,6 +14,16 @@ public sealed class OrderingOptions
     /// <summary>How long an order may stay unfinished before it is cancelled with <c>SagaTimeout</c>.</summary>
     public int SagaTimeoutSeconds { get; set; } = 300;
 
+    /// <summary>
+    /// How long a finished saga stays in the database after the order reached its final status. The row
+    /// is what voids a payment that arrives after the order was cancelled, so it outlives the decision
+    /// by a grace window and is deleted by the order timer once the window closes (Q14).
+    /// </summary>
+    public int TombstoneSeconds { get; set; } = 60;
+
+    /// <summary>The tombstone window as a <see cref="TimeSpan"/>.</summary>
+    public TimeSpan Tombstone => TimeSpan.FromSeconds(TombstoneSeconds);
+
     /// <summary>The payment timeout as a <see cref="TimeSpan"/>.</summary>
     public TimeSpan PaymentTimeout => TimeSpan.FromSeconds(PaymentTimeoutSeconds);
 
@@ -34,6 +44,11 @@ public sealed class OrderingOptions
         if (SagaTimeoutSeconds is < 1 or > 7200)
         {
             failures.Add($"{SectionName}:SagaTimeoutSeconds must be between 1 and 7200, got {SagaTimeoutSeconds}.");
+        }
+
+        if (TombstoneSeconds is < 1 or > 3600)
+        {
+            failures.Add($"{SectionName}:TombstoneSeconds must be between 1 and 3600, got {TombstoneSeconds}.");
         }
 
         if (SagaTimeoutSeconds <= PaymentTimeoutSeconds)

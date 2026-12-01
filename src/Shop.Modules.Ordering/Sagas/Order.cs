@@ -128,15 +128,18 @@ public sealed class Order : Saga
 
     /// <summary>Nothing is in stock: cancel the order.</summary>
     /// <param name="message">The failed reservation.</param>
+    /// <param name="options">Timeouts and the tombstone window.</param>
     /// <param name="orders">The order row this saga owns.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
     public async Task<OutgoingMessages> Handle(
         [SagaIdentityFrom(nameof(StockReservationFailed.OrderId))] StockReservationFailed message,
+        OrderingOptions options,
         IOrderStore orders,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(orders);
 
         if (State != OrderSagaState.AwaitingStock)
@@ -146,30 +149,33 @@ public sealed class Order : Saga
 
         CancelReason = "OutOfStock";
         State = OrderSagaState.Cancelled;
-        MarkCompleted();
 
         await orders.SetStatusAsync(Id, OrderStatus.Cancelled, CancelReason, cancellationToken).ConfigureAwait(false);
+        await ArmTombstoneAsync(options, orders, cancellationToken).ConfigureAwait(false);
 
         return [new OrderCancelled(Id, CustomerId, "OutOfStock")];
     }
 
     /// <summary>Paid: confirm the order. An authorization that arrives after a release is voided instead.</summary>
     /// <param name="message">The authorization.</param>
+    /// <param name="options">Timeouts and the tombstone window.</param>
     /// <param name="orders">The order row this saga owns.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
     public async Task<OutgoingMessages> Handle(
         [SagaIdentityFrom(nameof(PaymentAuthorized.OrderId))] PaymentAuthorized message,
+        OrderingOptions options,
         IOrderStore orders,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(orders);
 
-        if (State == OrderSagaState.Releasing)
+        if (State is OrderSagaState.Releasing or OrderSagaState.Cancelled)
         {
-            // The customer was already being refunded when the payment went through: undo it and keep
-            // waiting for the stock release that ends the saga (S3).
+            // The order was already being released, or is cancelled, when the payment went through:
+            // void it instead of confirming an order that no longer exists (S3, Q14).
             return [new VoidPayment(Id)];
         }
 
@@ -179,9 +185,9 @@ public sealed class Order : Saga
         }
 
         State = OrderSagaState.Confirmed;
-        MarkCompleted();
 
         await orders.SetStatusAsync(Id, OrderStatus.Confirmed, null, cancellationToken).ConfigureAwait(false);
+        await ArmTombstoneAsync(options, orders, cancellationToken).ConfigureAwait(false);
 
         List<OrderedLine> lines = [.. Lines];
 
@@ -209,28 +215,40 @@ public sealed class Order : Saga
         return Release("PaymentTimeout");
     }
 
-    /// <summary>The order ran out of time as a whole: cancel it and give the stock back.</summary>
+    /// <summary>
+    /// The order ran out of time as a whole: cancel it and give the stock back, or - when the order
+    /// already reached its final status - delete the tombstone that outlived the decision.
+    /// </summary>
     /// <param name="timeout">The overall timeout.</param>
     /// <returns>What to send next.</returns>
-    public OutgoingMessages Handle(
-        [SagaIdentityFrom(nameof(OrderSagaTimeout.OrderId))] OrderSagaTimeout timeout)
+    public OutgoingMessages Handle([SagaIdentityFrom(nameof(OrderSagaTimeout.OrderId))] OrderSagaTimeout timeout)
     {
         ArgumentNullException.ThrowIfNull(timeout);
+
+        if (State is OrderSagaState.Confirmed or OrderSagaState.Cancelled)
+        {
+            MarkCompleted();
+
+            return [];
+        }
 
         return Release("SagaTimeout");
     }
 
     /// <summary>The stock is back: the order is cancelled with the reason it was released for.</summary>
     /// <param name="message">The release.</param>
+    /// <param name="options">Timeouts and the tombstone window.</param>
     /// <param name="orders">The order row this saga owns.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
     public async Task<OutgoingMessages> Handle(
         [SagaIdentityFrom(nameof(StockReleased.OrderId))] StockReleased message,
+        OrderingOptions options,
         IOrderStore orders,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(orders);
 
         if (State != OrderSagaState.Releasing)
@@ -241,9 +259,9 @@ public sealed class Order : Saga
         string reason = CancelReason ?? "SagaTimeout";
 
         State = OrderSagaState.Cancelled;
-        MarkCompleted();
 
         await orders.SetStatusAsync(Id, OrderStatus.Cancelled, reason, cancellationToken).ConfigureAwait(false);
+        await ArmTombstoneAsync(options, orders, cancellationToken).ConfigureAwait(false);
 
         return [new OrderCancelled(Id, CustomerId, reason)];
     }
@@ -308,6 +326,14 @@ public sealed class Order : Saga
     {
         ArgumentNullException.ThrowIfNull(message);
     }
+
+    /// <summary>Keeps the finished saga alive for the grace window that voids a late payment (Q14).</summary>
+    private async Task ArmTombstoneAsync(
+        OrderingOptions options,
+        IOrderStore orders,
+        CancellationToken cancellationToken) =>
+        await orders.ArmOrderAsync(Id, DateTimeOffset.UtcNow + options.Tombstone, cancellationToken)
+            .ConfigureAwait(false);
 
     private OutgoingMessages Release(string reason)
     {

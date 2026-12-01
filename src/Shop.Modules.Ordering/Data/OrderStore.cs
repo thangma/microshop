@@ -33,6 +33,13 @@ public interface IOrderStore
     /// <returns>A task.</returns>
     Task CreateAsync(CheckoutRequested checkout, DateTimeOffset orderDeadline, CancellationToken cancellationToken);
 
+    /// <summary>Arms the order deadline, at the start and again for the tombstone window.</summary>
+    /// <param name="orderId">The order.</param>
+    /// <param name="orderDeadline">When the order as a whole runs out of time.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    Task ArmOrderAsync(Guid orderId, DateTimeOffset orderDeadline, CancellationToken cancellationToken);
+
     /// <summary>Arms the payment deadline, which starts when the stock is held.</summary>
     /// <param name="orderId">The order.</param>
     /// <param name="paymentDeadline">When the payment runs out of time.</param>
@@ -116,6 +123,22 @@ public sealed class OrderStore(OrderingDbContext db) : IOrderStore
     }
 
     /// <inheritdoc />
+    public async Task ArmOrderAsync(Guid orderId, DateTimeOffset orderDeadline, CancellationToken cancellationToken)
+    {
+        Order? order = await FindAsync(orderId, cancellationToken).ConfigureAwait(false);
+
+        if (order is null)
+        {
+            return;
+        }
+
+        order.OrderDeadline = orderDeadline;
+        order.UpdatedAt = DateTimeOffset.UtcNow;
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task ArmPaymentAsync(Guid orderId, DateTimeOffset paymentDeadline, CancellationToken cancellationToken)
     {
         Order? order = await FindAsync(orderId, cancellationToken).ConfigureAwait(false);
@@ -160,8 +183,8 @@ public sealed class OrderStore(OrderingDbContext db) : IOrderStore
     {
         List<Order> due = await db.Orders
             .AsNoTracking()
-            .Where(order => order.Status == OrderStatus.Pending
-                && (order.OrderDeadline <= now || (order.PaymentDeadline != null && order.PaymentDeadline <= now)))
+            .Where(order => order.OrderDeadline <= now
+                || (order.PaymentDeadline != null && order.PaymentDeadline <= now))
             .OrderBy(order => order.OrderDeadline)
             .Take(DueBatch)
             .ToListAsync(cancellationToken)
