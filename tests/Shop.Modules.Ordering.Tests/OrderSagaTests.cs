@@ -271,7 +271,6 @@ public sealed class OrderSagaTests
     /// <summary>Starts a saga the way Wolverine does: a fresh instance, then its Start method.</summary>
     private static async Task<(Order Saga, OutgoingMessages Sent)> StartedAsync(
         CheckoutRequested checkout,
-        RecordingOrders orders,
         RecordingOrders orders)
     {
         var saga = new Order();
