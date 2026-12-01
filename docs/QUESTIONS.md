@@ -76,3 +76,15 @@
 
 **Gate B consequence.** `B6` now also runs `seed` twice against the dev stack and asserts that the first run reports 20 created, the second reports 0 created, and `catalog.products` holds 20 rows with 20 distinct SKUs. The workflow also republishes each `ok` line of a scripted Gate B step as a notice, so a green run shows what it checked.
 
+## Q9 - Cart shape, pricing and the checkout freeze (P3.1)
+
+**Decision.** One cart row per customer (`ux_carts_customer_id`), created on the first `GET /api/v1/cart`; `cart_items` holds a price *snapshot* (`unit_price`, `sku`, `name`, `currency`) taken from `ICatalogQueries` and refreshed whenever the customer touches the line. The cart response is `{ cartId, status, items[{productId, sku, name, unitPrice, quantity, lineTotal, currency}], subtotal, discountCode, discountAmount, total, currency, itemCount }`. `WELCOME10` is 10 percent rounded half away from zero to two decimals, `SAVE50K` is 50,000 VND off and only applies from a 300,000 VND subtotal; neither can take a cart below zero, and a code whose threshold is no longer met contributes 0 while staying applied. `PUT`/`DELETE`/`POST discount` answer `409 cart-checking-out` while the cart is `CheckingOut`, an unknown product is `404 product-not-found`, an unknown code `422 invalid-discount`, and a body outside 0..99 is `400 invalid-request` with field errors.
+
+**Alternatives.** A cart per session (a logged-out session has no `sub`), no price snapshot (read Catalog on every response, losing the "price when added" a cart is supposed to show), clearing the discount code when the subtotal drops below its threshold (surprising after removing one line), recomputing money in the client.
+
+**Reason.** The contract fixes the routes and the `CheckingOut` behaviour but not the body or the arithmetic, so the shape above is the smallest one Cart, the BFFs and Ordering all need. Snapshotting the price and re-pricing at checkout (P3.2) is the split `docs/ARCHITECTURE.md` section 4 describes: the cart shows what the customer saw, the order carries what Catalog says now. Keeping the code applied with a zero amount means removing a line and adding it back restores the discount instead of silently dropping the customer's choice.
+
+**Consequence for EF.** `SaveAndLoadAsync` clears the change tracker and re-reads the cart before building the response: EF's navigation fixup already maintains `cart.Items`, and writing to that list by hand counted a line twice (356,000 instead of 178,000 in the first CI run).
+
+**Gate B consequence.** `B6` now also asserts the four `cart.*` tables exist after `migrate` and that `seed` left exactly two discount codes.
+

@@ -9,6 +9,8 @@ using Shop.Modules.Catalog.Caching;
 using Shop.Modules.Catalog.Data;
 using Shop.Modules.Catalog.Endpoints;
 using Shop.Modules.Catalog.Handlers;
+using Shop.Modules.Catalog.PublicApi;
+using Shop.Modules.Catalog.Queries;
 using Shop.Modules.Catalog.Seed;
 using StackExchange.Redis;
 using Wolverine;
@@ -46,6 +48,7 @@ public sealed class CatalogModule : IShopModule
             wolverineDatabaseSchema: MessagingOptions.DefaultSchema);
         services.AddScoped<IModuleMigrations, CatalogMigrations>();
         services.AddScoped<IModuleSeeder, CatalogSeeder>();
+        services.AddScoped<ICatalogQueries, CatalogQueries>();
 
         string redis = configuration.GetConnectionString("Redis") ?? configuration["Redis:ConnectionString"] ?? string.Empty;
 

@@ -52,8 +52,8 @@ else
     bad "migrate failed: $(tail -n 3 "$migrate_log" | tr '\n' ' ')"
 fi
 
-if grep -q 'migrate: 1 module(s) registered' "$migrate_log"; then
-    ok 'migrate sees the module registry (catalog)'
+if grep -q 'migrate: 2 module(s) registered' "$migrate_log"; then
+    ok 'migrate sees the module registry (catalog, cart)'
 else
     bad "migrate did not report the module registry: $(grep -c 'migrate:' "$migrate_log" || true) log line(s)"
 fi
@@ -84,6 +84,17 @@ if [[ "${catalog_tables:-0}" == "3" ]]; then
     ok 'migrate created catalog.products, catalog.stock and the EF history table'
 else
     bad "catalog schema is missing tables after migrate (found ${catalog_tables:-0} of 3)"
+fi
+
+# Cart owns four tables (docs/ARCHITECTURE.md section 4), created by its own migration.
+cart_tables=$(docker compose --env-file "$ENV_FILE" -f deploy/docker-compose.yml exec -T postgres \
+    psql -U "${POSTGRES_USER:-postgres}" -d shop -tAc \
+    "select count(*) from information_schema.tables where table_schema = 'cart' and table_name in ('carts', 'cart_items', 'discount_codes', 'idempotency_keys')" 2>/dev/null)
+cart_tables=${cart_tables//[[:space:]]/}
+if [[ "${cart_tables:-0}" == "4" ]]; then
+    ok 'migrate created the four cart tables'
+else
+    bad "cart schema is missing tables after migrate (found ${cart_tables:-0} of 4)"
 fi
 
 # --- seed --------------------------------------------------------------------------------
@@ -123,6 +134,16 @@ if [[ "$seed_rows" == "20:20" ]]; then
     ok 'catalog.products holds 20 products with 20 distinct SKUs'
 else
     bad "expected 20 rows with 20 distinct SKUs after seed, got '${seed_rows:-<empty>}'"
+fi
+
+cart_discounts=$(docker compose --env-file "$ENV_FILE" -f deploy/docker-compose.yml exec -T postgres \
+    psql -U "${POSTGRES_USER:-postgres}" -d shop -tAc \
+    "select count(*) from cart.discount_codes" 2>/dev/null)
+cart_discounts=${cart_discounts//[[:space:]]/}
+if [[ "${cart_discounts:-0}" == "2" ]]; then
+    ok 'seed created the two discount codes (WELCOME10, SAVE50K)'
+else
+    bad "expected 2 discount codes after seed, got '${cart_discounts:-<empty>}'"
 fi
 
 # --- the running host --------------------------------------------------------------------
