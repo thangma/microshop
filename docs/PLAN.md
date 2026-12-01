@@ -25,7 +25,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 1 - Infrastructure (profile `core`)
 
-- [ ] **P1.1 Compose file and env.** `deploy/docker-compose.yml` with profiles from INFRA.md, network, volumes, healthchecks, `deploy/.env.example`. Fill in pinned image tags in `docs/INFRA.md`. Start with profile `core` services only; others may be stubbed behind their profiles and finished in later phases.
+- [x] **P1.1 Compose file and env.** `deploy/docker-compose.yml` with profiles from INFRA.md, network, volumes, healthchecks, `deploy/.env.example`. Fill in pinned image tags in `docs/INFRA.md`. Start with profile `core` services only; others may be stubbed behind their profiles and finished in later phases.
   Verify: `docker compose -f deploy/docker-compose.yml --profile core config -q`
 - [ ] **P1.2 PostgreSQL init.** `deploy/postgres/init/01-init.sh` per INFRA section 4.
   Verify: after `up --wait`, `psql` as `catalog_app` can read `catalog` tables and gets permission denied on `cart.*` (scenario S10).

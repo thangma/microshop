@@ -169,7 +169,8 @@ gate_a_compose_config() {
     for combination in "${profiles[@]}"; do
         printf -- '-- profile combination: %s\n' "$combination"
         # shellcheck disable=SC2086 # the profile flags are intentionally split
-        docker compose -f deploy/docker-compose.yml --profile $combination config -q || return 1
+        docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml \
+            --profile $combination config -q || return 1
     done
 }
 
