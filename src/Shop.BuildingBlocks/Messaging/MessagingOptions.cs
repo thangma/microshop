@@ -1,0 +1,37 @@
+namespace Shop.BuildingBlocks.Messaging;
+
+/// <summary>
+/// Wolverine transport and persistence settings. The PostgreSQL connection is the
+/// <c>ConnectionStrings:Messaging</c> entry, the broker settings come from <c>Rabbit</c>.
+/// </summary>
+public sealed class MessagingOptions
+{
+    public const string SectionName = "Messaging";
+
+    public const string ConnectionStringName = "Messaging";
+
+    /// <summary>Connection used by the transactional outbox, the inbox and the saga storage.</summary>
+    public string ConnectionString { get; set; } = string.Empty;
+
+    /// <summary>Schema holding Wolverine's tables. Created by deploy/postgres/init.</summary>
+    public string Schema { get; set; } = "wolverine_core";
+
+    /// <summary>Exchange all integration events are published to.</summary>
+    public string Exchange { get; set; } = "shop.events";
+
+    public RabbitOptions Rabbit { get; set; } = new();
+
+    /// <summary>Creates exchanges, queues and bindings the application declares, on start.</summary>
+    public bool AutoProvision { get; set; } = true;
+
+    /// <summary>Builds the AMQP URI RabbitMQ expects, escaping credentials and virtual host.</summary>
+    public string BuildAmqpUri()
+    {
+        string host = string.IsNullOrWhiteSpace(Rabbit.Host) ? "localhost" : Rabbit.Host;
+        int port = Rabbit.Port is > 0 and <= 65535 ? Rabbit.Port : 5672;
+        string virtualHost = string.IsNullOrWhiteSpace(Rabbit.VirtualHost) ? "/" : Rabbit.VirtualHost;
+        string path = virtualHost == "/" ? "/" : "/" + Uri.EscapeDataString(virtualHost);
+
+        return $"amqp://{Uri.EscapeDataString(Rabbit.User)}:{Uri.EscapeDataString(Rabbit.Password)}@{host}:{port}{path}";
+    }
+}
