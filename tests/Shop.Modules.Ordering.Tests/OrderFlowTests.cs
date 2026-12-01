@@ -243,6 +243,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         string url = orderId is null ? path : $"{path}/{orderId}";
         DateTime deadline = DateTime.UtcNow.AddSeconds(30);
         JsonElement last = default;
+        var refused = "(no answer)";
 
         while (DateTime.UtcNow < deadline)
         {
@@ -257,12 +258,20 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
                 {
                     return last;
                 }
+#pragma warning disable IDE0059 // the refusal is only read by the message below
+                refused = "(answered, but not the expected state)";
+#pragma warning restore IDE0059
+            }
+            else
+            {
+                refused = $"({(int)response.StatusCode}) {await response.Content.ReadAsStringAsync()}";
             }
 
             await Task.Delay(250);
         }
 
-        throw new InvalidOperationException($"'{url}' never reached the expected state; last answer was {last}");
+        throw new InvalidOperationException(
+            $"'{url}' never reached the expected state; last answer was {last} and the last attempt {refused}");
     }
 
     private async Task SetBehaviorAsync(string mode, double failRate, int delayMs)
