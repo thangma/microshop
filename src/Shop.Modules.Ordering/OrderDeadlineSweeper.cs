@@ -30,7 +30,17 @@ public sealed class OrderDeadlineSweeper(
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                await SweepAsync(stoppingToken).ConfigureAwait(false);
+                try
+                {
+                    await SweepAsync(stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // A sweep that cannot read the schema yet - the host is still migrating - or cannot
+                    // publish must not take the process down with it: the deadlines are on disk and the
+                    // next tick is 250 ms away.
+                    logger.LogWarning(ex, "The order deadline sweep failed; the next tick tries again");
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
