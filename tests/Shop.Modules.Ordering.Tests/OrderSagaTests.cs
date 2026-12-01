@@ -4,6 +4,7 @@ using Shop.Messages.Ordering;
 using Shop.Messages.Payment;
 using Shop.Modules.Ordering.Sagas;
 using Shouldly;
+using Wolverine;
 using Xunit;
 
 namespace Shop.Modules.Ordering.Tests;
