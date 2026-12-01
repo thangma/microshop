@@ -42,7 +42,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 - [x] **P2.1 Core host wiring.** `Shop.Core` hosts modules, applies BuildingBlocks, adds the `migrate` and `seed` commands. Module registration pattern in place with an empty Catalog module.
   Verify: `dotnet run --project src/Shop.Core -- migrate` succeeds against `core` profile.
-- [ ] **P2.2 Catalog persistence and API.** Entities, EF Core migrations, endpoints from CONTRACTS section 2 (Catalog), admin-only writes, Problem Details errors, Redis read cache with eviction on update.
+- [x] **P2.2 Catalog persistence and API.** Entities, EF Core migrations, endpoints from CONTRACTS section 2 (Catalog), admin-only writes, Problem Details errors, Redis read cache with eviction on update.
   Verify: integration tests for each endpoint including 401/403/404 paths.
 - [ ] **P2.3 Catalog publishes events.** `ProductUpserted` / `ProductDeleted` via the transactional outbox, with `Version` incrementing. Contract snapshot tests for the message shapes.
   Verify: integration test: creating a product results in a message in a test queue bound to `shop.events`, and no message when the transaction rolls back.

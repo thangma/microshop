@@ -47,9 +47,7 @@ public static class AuthExtensions
                 };
             });
 
-        services.AddAuthorizationBuilder()
-            .AddPolicy(ShopRoles.AdminPolicy, policy => policy.RequireAuthenticatedUser().RequireRole(ShopRoles.Admin))
-            .AddPolicy(ShopRoles.CustomerPolicy, policy => policy.RequireAuthenticatedUser().RequireRole(ShopRoles.Customer));
+        services.AddAuthorizationBuilder().AddShopPolicies();
 
         return services;
     }

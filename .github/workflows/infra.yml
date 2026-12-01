@@ -15,9 +15,6 @@ on:
         description: Phase to verify Gate B for
         required: false
         default: "1"
-  push:
-    paths:
-      - .github/workflows/infra.yml
 
 permissions:
   contents: read
@@ -85,7 +82,7 @@ jobs:
                   log = pathlib.Path(".verify") / f"{step['id']}.log"
                   if log.exists():
                       lines = [line for line in log.read_text(errors="replace").splitlines() if line.strip()]
-                      detail = " / ".join(lines[-12:])
+                      detail = " / ".join(lines[-40:])
               print(f"::error title=gate {step['gate']} {step.get('id', '')}::{step['label']} - {detail}")
           PY
 

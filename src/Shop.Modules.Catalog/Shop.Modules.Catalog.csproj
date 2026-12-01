@@ -6,6 +6,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="StackExchange.Redis" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Shop.BuildingBlocks/Shop.BuildingBlocks.csproj" />
     <ProjectReference Include="../Shop.Messages/Shop.Messages.csproj" />
     <ProjectReference Include="../Shop.Modules.Catalog.PublicApi/Shop.Modules.Catalog.PublicApi.csproj" />

@@ -84,6 +84,11 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 -- Connection is opt-in: a role that is not listed cannot even connect.
 REVOKE CONNECT ON DATABASE "$SHOP_DB" FROM PUBLIC;
 GRANT CONNECT ON DATABASE "$SHOP_DB" TO core_app, catalog_app, cart_app, ordering_app, payment_app, reco_app;
+
+-- Each module applies its own migrations, and "create schema if not exists" is checked against
+-- the database before it looks at the schema, so the module roles need CREATE here as well. It
+-- only lets them add a schema: data in another module's schema stays unreachable (scenario S10).
+GRANT CREATE ON DATABASE "$SHOP_DB" TO core_app, catalog_app, cart_app, ordering_app, payment_app, reco_app;
 SQL
 
 echo 'locking down the keycloak database'

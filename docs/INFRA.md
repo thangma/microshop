@@ -99,6 +99,7 @@ A shell script (not plain SQL, so it can read env vars) executed by the image on
 - grants: a module role has full rights on its own schema and on `wolverine_core` (module roles) / its service's wolverine schema; nothing on other schemas. `core_app` owns `wolverine_core`.
 
 - `CONNECT` is revoked from `PUBLIC` on both databases; only the roles listed above may connect at all.
+- The module roles also get `CREATE` on the `shop` database: each module applies its own migrations and PostgreSQL checks `create schema if not exists` against the database before it looks at the schema. Creating a schema grants no access to data in another module's schema, so scenario S10 still holds.
 - Every statement is idempotent (`WHERE NOT EXISTS`, `IF NOT EXISTS`) and a missing password variable aborts the script.
 
 Verification: `./scripts/check-db-boundaries.sh` against the running `core` profile - `catalog_app` writes in `catalog`, is refused on

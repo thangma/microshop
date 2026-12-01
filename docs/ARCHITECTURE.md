@@ -63,6 +63,7 @@ Target: a local, Docker-based learning demo. Not production hardening.
 - Handles: `ReserveStock`, `ReleaseStock`, `OrderConfirmed` (reservation becomes `Committed` and `on_hand` decreases).
 - Exposes sync query interface `ICatalogQueries` in `Shop.Modules.Catalog.PublicApi` (used by Cart).
 - Redis caches product-by-id reads (TTL 5 min, evicted on update).
+- Implemented in `src/Shop.Modules.Catalog`: `catalog.products` and `catalog.stock`, `CatalogDbContext`, an initial migration, the six endpoints of `docs/CONTRACTS.md` section 2 and an `IProductCache` with a Redis implementation (`catalog:product:{id}`, 5 minute TTL, evicted on every write).
 
 **Cart** - carts, discounts, checkout.
 - Tables: `cart.carts`, `cart.cart_items`, `cart.discount_codes`, `cart.idempotency_keys`.
