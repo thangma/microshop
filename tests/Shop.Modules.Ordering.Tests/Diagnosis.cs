@@ -1,9 +1,7 @@
 using System.Globalization;
-using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using Npgsql;
-using Shop.Messages.Cart;
 using Xunit;
 
 namespace Shop.Modules.Ordering.Tests;
@@ -48,7 +46,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture) : IAsyncLifetime
 
         checkout.EnsureSuccessStatusCode();
 
-        Guid orderId = Guid.Parse((await checkout.Content.ReadFromJsonAsync<Dictionary<string, object>>())!["orderId"] is string raw
+        var orderId = Guid.Parse((await checkout.Content.ReadFromJsonAsync<Dictionary<string, object>>())!["orderId"] is string raw
             ? raw
             : Guid.Empty.ToString());
 
