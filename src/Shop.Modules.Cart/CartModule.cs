@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shop.BuildingBlocks.Messaging;
 using Shop.BuildingBlocks.Modules;
 using Shop.Messages.Cart;
+using Shop.Messages.Ordering;
 using Shop.Modules.Cart.Data;
 using Shop.Modules.Cart.Endpoints;
 using Shop.Modules.Cart.Handlers;
@@ -55,6 +56,10 @@ public sealed class CartModule : IShopModule
 
         // Ordering consumes CheckoutRequested: shop.events, routing key cart.checkout-requested.
         options.PublishToShopEvents<CheckoutRequested>();
+
+        // The cart reopens on a cancelled order and empties itself on a confirmed one, so it owns a
+        // queue bound to the two order outcomes.
+        options.ListenToShopEvents("cart", typeof(OrderConfirmed), typeof(OrderCancelled));
     }
 
     /// <inheritdoc />

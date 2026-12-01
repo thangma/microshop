@@ -54,6 +54,9 @@ public sealed class OrderFlowFixture : IAsyncLifetime
     /// <summary>What the host logged at warning or worse, for a failing assertion to quote.</summary>
     public string RecentErrors => _hostLog.Tail(6);
 
+    /// <summary>The database this fixture runs on, for a diagnostic that has to look inside it.</summary>
+    public string ConnectionString => _postgres!.GetConnectionString();
+
     /// <summary>Every queue the broker holds, with its consumer and message counts.</summary>
     /// <returns>One line describing the broker, or a note when it is not reachable.</returns>
     public Task<string> QueuesAsync() => _rabbit is null
