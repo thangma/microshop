@@ -1,9 +1,10 @@
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Wolverine.Runtime;
 using Npgsql;
 using Shop.Messages.Cart;
 using Shop.Modules.Ordering.Data;
+using Wolverine.Runtime;
 using Xunit;
 
 namespace Shop.Modules.Ordering.Tests;
@@ -56,7 +57,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
 
         object runtime = fixture.Services.GetRequiredService<IWolverineRuntime>();
         object? graph = runtime.GetType().GetProperty("Handlers")?.GetValue(runtime);
-        var chainFor = graph?.GetType().GetMethod("ChainFor", [typeof(Type)]);
+        MethodInfo? chainFor = graph?.GetType().GetMethod("ChainFor", [typeof(Type)]);
 
         if (graph is null)
         {
