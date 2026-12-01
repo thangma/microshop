@@ -55,7 +55,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 3 - Cart
 
-- [ ] **P3.1 Cart persistence and API.** Tables, endpoints from CONTRACTS (Cart), `ICatalogQueries` in `Shop.Modules.Catalog.PublicApi` used for price lookup, discount calculation (`WELCOME10`, `SAVE50K`) with unit tests covering boundaries (subtotal 299,999 and 300,000 for `SAVE50K`).
+- [x] **P3.1 Cart persistence and API.** Tables, endpoints from CONTRACTS (Cart), `ICatalogQueries` in `Shop.Modules.Catalog.PublicApi` used for price lookup, discount calculation (`WELCOME10`, `SAVE50K`) with unit tests covering boundaries (subtotal 299,999 and 300,000 for `SAVE50K`).
   Verify: unit tests for discount rules; integration tests for add/update/remove/discount.
 - [ ] **P3.2 Checkout.** Idempotent `POST /cart/checkout`: re-price from Catalog, set cart `CheckingOut`, store idempotency key, publish `CheckoutRequested` via outbox, return 202 with `orderId`.
   Verify: integration tests: S5 (same key twice), empty cart returns 422, modification during `CheckingOut` returns 409.

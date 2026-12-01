@@ -1,6 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <!-- The module maps its own endpoints, so it needs the ASP.NET Core surface. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The integration tests drive the module handlers, entities and pricing directly. -->
+    <InternalsVisibleTo Include="Shop.Modules.Cart.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Shop.BuildingBlocks/Shop.BuildingBlocks.csproj" />
     <ProjectReference Include="../Shop.Messages/Shop.Messages.csproj" />
     <ProjectReference Include="../Shop.Modules.Catalog.PublicApi/Shop.Modules.Catalog.PublicApi.csproj" />
