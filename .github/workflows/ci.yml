@@ -67,7 +67,8 @@ jobs:
           if [ -n "$first" ] && [ -f "$first" ]; then
             grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$first" | head -4 | sed 's/^/::error::/' || true
             # A failing test says "Failed <name>" and then "Error Message:" with the assertion.
-            # One line per failure: the test name, then the exception line of its assertion.
-            awk '/^  Failed /{print "::error::" $0} /Error Message:/{for (i = 0; i < 5; i++) { getline; print "::error::  " $0 }}' "$first" | head -26 || true
+            # One annotation per failing test: its name plus the first lines of the assertion, so five
+            # failures fit in the ten annotations GitHub keeps per step.
+            awk '/^  Failed /{name=$0; sub(/^ +Failed /,"",name); sub(/ \[.*/,"",name)} /Error Message:/{getline a; getline b; getline c; msg=a " " b " " c; gsub(/ +/," ",msg); sub(/^ /,"",msg); print "::error::" name " :: " msg}' "$first" | head -8 || true
             tail -n 6 "$first" | sed 's/^/::error::/' || true
           fi
