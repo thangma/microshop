@@ -4,13 +4,13 @@ namespace Shop.ArchitectureTests.Rules;
 
 /// <summary>
 /// Rule 8: no commercial or source-available-restricted package (CONVENTIONS section 2).
-/// `FluentAssertions` is allowed below version 8 and banned from 8 on.
+/// <c>FluentAssertions</c> is allowed below version 8 and banned from 8 on.
 /// </summary>
 public static class PackageRules
 {
-    private static readonly string[] BannedPrefixes = ["MassTransit", "MediatR", "AutoMapper"];
+    private const string CentralPackagesFile = "Directory.Packages.props";
 
-    private static readonly string[] CheckedSources = ["Directory.Packages.props"];
+    private static readonly string[] _bannedPrefixes = ["MassTransit", "MediatR", "AutoMapper"];
 
     public static IReadOnlyList<string> FindBannedPackages(IEnumerable<PackageReference> packages)
     {
@@ -20,7 +20,7 @@ public static class PackageRules
 
         foreach (PackageReference package in packages)
         {
-            if (BannedPrefixes.Any(prefix => package.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            if (_bannedPrefixes.Any(prefix => package.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             {
                 violations.Add($"{package.Id} {package.Version} is banned by CONVENTIONS section 2");
             }
@@ -51,7 +51,7 @@ public static class PackageRules
 
         return
         [
-            .. FindBannedPackages(centralPackages).Select(violation => $"{CheckedSources[0]}: {violation}"),
+            .. FindBannedPackages(centralPackages).Select(violation => $"{CentralPackagesFile}: {violation}"),
         ];
     }
 
@@ -62,7 +62,7 @@ public static class PackageRules
             return false;
         }
 
-        string core = version.Split('-', 2)[0];
+        var core = version.Split('-', 2)[0];
 
         return Version.TryParse(core, out Version? parsed) && parsed.Major >= major;
     }
