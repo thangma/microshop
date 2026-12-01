@@ -1,0 +1,7 @@
+# Aider configuration.
+# AGENTS.md is the single source of truth for every agent harness; this file only
+# makes Aider read it. Do not put rules here - edit AGENTS.md instead.
+
+read:
+  - AGENTS.md
+  - docs/PLAN.md

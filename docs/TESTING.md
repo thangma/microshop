@@ -11,6 +11,7 @@ Must all pass:
 4. Banned-package check: `Directory.Packages.props` and all `*.csproj` contain none of `MassTransit`, `MediatR`, `AutoMapper`, `FluentAssertions` (8+).
 5. `docker compose -f deploy/docker-compose.yml config -q` for every profile combination.
 6. No file named `.env` is tracked by git.
+7. Harness neutrality: `./scripts/check-agent-docs.sh` passes. Every agent adapter listed in `docs/HARNESSES.md` section 1 exists, is under 25 lines, and links to `AGENTS.md` without restating rules; no tracked file is a vendor agent config (`.claude/settings*.json`, `.mcp.json`, `.cursor/mcp.json`, ...). Harness-specific setup belongs in local, untracked config.
 
 ## 2. Gate B: runtime
 
@@ -36,7 +37,7 @@ Must all pass:
 }
 ```
 
-- `verdict` is `pass` only if both gates passed. Supervisors read this file; never write it by hand.
+- `verdict` is `pass` only if both gates passed. Reviewers, CI and any supervising process read this file; never write it by hand. The file must be reproducible by re-running the same command, whatever agent or harness produced it.
 
 ## 4. Test levels
 

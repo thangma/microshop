@@ -8,16 +8,18 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 0 - Foundation and guardrails
 
-- [ ] **P0.1 Solution skeleton.** `Shop.sln`, `global.json` (.NET 10 SDK), `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `.gitignore`, `.dockerignore`, short `README.md`. Create every project listed in AGENTS.md layout as an empty compiling project with the correct references (CONVENTIONS section 3 and 4), plus `Shop.Core` minimal host returning 200 on `/health/live`.
+- [ ] **P0.1 Solution skeleton.** `Shop.sln`, `global.json` (.NET 10 SDK), `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `.gitignore`, `.dockerignore`, short `README.md` (quick start plus one line pointing contributors and agents at `AGENTS.md` and `docs/`). Create every project listed in AGENTS.md layout as an empty compiling project with the correct references (CONVENTIONS section 3 and 4), plus `Shop.Core` minimal host returning 200 on `/health/live`.
   Verify: `dotnet build Shop.sln -warnaserror`
 - [ ] **P0.2 BuildingBlocks.** `AddShopTelemetry`, `AddShopAuth` (JWT bearer with separate metadata address and valid issuer, role policies `admin` and `customer`), `AddShopMessaging` (Wolverine + RabbitMQ + PostgreSQL outbox/inbox, options validated on start), `AddShopProblemDetails`, `MapShopHealth`. Unit tests for options binding and validation failures.
   Verify: `dotnet test --filter "Category=Unit"`
 - [ ] **P0.3 Architecture tests.** `tests/Shop.ArchitectureTests` implementing every rule in CONVENTIONS section 4, including the banned-package rule. Prove a forbidden reference fails the test (document how in a code comment, do not commit the violation).
   Verify: `dotnet test tests/Shop.ArchitectureTests`
-- [ ] **P0.4 Verification scripts.** `scripts/verify.sh`, `scripts/get-token.sh`, `scripts/smoke.sh` (stub that prints "not implemented before phase 5" and exits 0 until P5), following TESTING.md sections 1 to 3, including `verify-status.json`.
+- [ ] **P0.4 Verification scripts.** `scripts/verify.sh`, `scripts/get-token.sh`, `scripts/smoke.sh` (stub that prints "not implemented before phase 5" and exits 0 until P5), following TESTING.md sections 1 to 3, including `verify-status.json` and Gate A item 7 wired to P0.5.
   Verify: `./scripts/verify.sh --gate A --phase 0` exits 0 and writes `verify-status.json`
+- [ ] **P0.5 Harness-neutral agent docs.** `scripts/check-agent-docs.sh` already exists (added with the neutral docs) and enforces `docs/HARNESSES.md` section 2: `AGENTS.md` is the source of truth, every adapter in section 1 exists and is a pointer (under 25 lines, links `AGENTS.md`, no lists/tables/code blocks), no tracked vendor agent config (`.claude/settings*.json`, `.mcp.json`, `.cursor/mcp.json`, ...). Wire it into `scripts/verify.sh` as Gate A item 7 and extend it whenever an adapter is added. Plain bash and git only - the check itself must not need a specific harness.
+  Verify: `./scripts/check-agent-docs.sh` exits 0; paste an extra rule line into `CLAUDE.md`, confirm it exits non-zero, then revert.
 
-**Gate 0:** Gate A green on the empty skeleton.
+**Gate 0:** Gate A green on the empty skeleton, including items 6 and 7.
 
 ---
 
