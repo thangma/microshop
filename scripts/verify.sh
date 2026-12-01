@@ -79,7 +79,7 @@ A_SKIPS=()
 B_FAILS=()
 B_SKIPS=()
 B_APPLIED=1
-STEPS=() # "<gate>|<status>|<label>", so a run can be audited without the action logs
+STEPS=() # "<gate>|<step id>|<status>|<label>", so a run can be audited without the action logs
 
 # --- helpers -----------------------------------------------------------------------------
 
@@ -93,11 +93,11 @@ run_step() { # run_step <gate> <id> <label> -- <command...>
 
     if "$@" >"$log" 2>&1; then
         printf '   PASS\n'
-        STEPS+=("$gate|pass|$label")
+        STEPS+=("$gate|$id|pass|$label")
         return 0
     fi
 
-    STEPS+=("$gate|fail|$label")
+    STEPS+=("$gate|$id|fail|$label")
     printf '   FAIL  (log: .verify/%s.log)\n' "$id"
     tail -n 15 "$log" | sed 's/^/   | /'
     if [[ "$gate" == "A" ]]; then
@@ -111,7 +111,7 @@ run_step() { # run_step <gate> <id> <label> -- <command...>
 skip_step() { # skip_step <gate> <label> <reason>
     local gate=$1 label=$2 reason=$3
     printf '\n== [gate %s] %s\n   SKIP  %s\n' "$gate" "$label" "$reason"
-    STEPS+=("$gate|skip|$label: $reason")
+    STEPS+=("$gate||skip|$label: $reason")
     if [[ "$gate" == "A" ]]; then
         A_SKIPS+=("$label: $reason")
     else
@@ -228,10 +228,10 @@ profiles_for_phase() {
 }
 
 health_endpoints_for_phase() {
+    # Application containers only exist once the `apps` profile starts (Phase 5). Until then the
+    # Core host runs on the runner itself and B6 covers it.
     local phase=$1
-    [[ $phase -ge 2 ]] && printf 'core:5100\n'
-    [[ $phase -ge 4 ]] && printf 'payment:5103\n'
-    [[ $phase -ge 5 ]] && printf 'gateway:8080\nbff-web:5101\nbff-mobile:5102\n'
+    [[ $phase -ge 5 ]] && printf 'core:5100\npayment:5103\ngateway:8080\nbff-web:5101\nbff-mobile:5102\n'
     [[ $phase -ge 6 ]] && printf 'search:5104\nreco:5105\n'
     return 0
 }
@@ -380,10 +380,11 @@ fi
     for step in "${STEPS[@]}"; do
         (( first )) || printf ', '
         first=0
-        printf '{"gate": "%s", "status": "%s", "label": "%s"}' \
+        printf '{"gate": "%s", "id": "%s", "status": "%s", "label": "%s"}' \
             "${step%%|*}" \
             "$(printf '%s' "${step#*|}" | cut -d'|' -f1)" \
-            "$(printf '%s' "${step#*|*|}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+            "$(printf '%s' "${step#*|*|}" | cut -d'|' -f1)" \
+            "$(printf '%s' "${step#*|*|*|}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
     done
     printf '],\n'
     printf '  "verdict": "%s"\n' "$VERDICT"
@@ -396,8 +397,8 @@ printf 'gate B: %s%s\n' "$B_PASSED" "$([[ $B_APPLIED -eq 0 ]] && echo ' (not app
 printf 'verdict: %s\n' "$VERDICT"
 printf '\nsteps:'
 for step in "${STEPS[@]}"; do
-    printf '\n  %-4s %-4s %s' "${step%%|*}" "$(printf '%s' "${step#*|}" | cut -d'|' -f1)" \
-        "${step#*|*|}"
+    printf '\n  %-4s %-4s %s' "${step%%|*}" "$(printf '%s' "${step#*|*|}" | cut -d'|' -f1)" \
+        "${step#*|*|*|}"
 done
 printf '\n'
 printf 'status written to verify-status.json, logs in .verify/\n'
