@@ -14,7 +14,7 @@ public static class OrderHandler
     /// <summary>Creates the order, once. A repeated checkout for an id that exists changes nothing.</summary>
     /// <param name="message">The checkout.</param>
     /// <param name="db">Ordering database.</param>
-    [Transactional]
+    [Transactional(typeof(OrderingDbContext))]
     public static async Task Handle(CheckoutRequested message, OrderingDbContext db)
     {
         ArgumentNullException.ThrowIfNull(message);

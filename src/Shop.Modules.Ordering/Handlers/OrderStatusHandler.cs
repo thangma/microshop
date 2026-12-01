@@ -15,7 +15,7 @@ public static class OrderStatusHandler
     /// <summary>Marks the order confirmed.</summary>
     /// <param name="message">The confirmed order.</param>
     /// <param name="db">Ordering database.</param>
-    [Transactional]
+    [Transactional(typeof(OrderingDbContext))]
     public static async Task Handle(OrderConfirmed message, OrderingDbContext db)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -38,7 +38,7 @@ public static class OrderStatusHandler
     /// <summary>Marks the order cancelled and records why.</summary>
     /// <param name="message">The cancelled order.</param>
     /// <param name="db">Ordering database.</param>
-    [Transactional]
+    [Transactional(typeof(OrderingDbContext))]
     public static async Task Handle(OrderCancelled message, OrderingDbContext db)
     {
         ArgumentNullException.ThrowIfNull(message);

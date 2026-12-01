@@ -14,7 +14,7 @@ public static class OrderOutcomeHandler
     /// <summary>Clears the cart and reopens it: the next order starts from an empty cart.</summary>
     /// <param name="message">The confirmed order.</param>
     /// <param name="db">Cart database.</param>
-    [Transactional]
+    [Transactional(typeof(CartDbContext))]
     public static async Task Handle(OrderConfirmed message, CartDbContext db)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -40,7 +40,7 @@ public static class OrderOutcomeHandler
     /// <summary>Reopens the cart after a cancelled order, keeping the lines for another attempt.</summary>
     /// <param name="message">The cancelled order.</param>
     /// <param name="db">Cart database.</param>
-    [Transactional]
+    [Transactional(typeof(CartDbContext))]
     public static async Task Handle(OrderCancelled message, CartDbContext db)
     {
         ArgumentNullException.ThrowIfNull(message);

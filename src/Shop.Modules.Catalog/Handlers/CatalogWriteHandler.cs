@@ -19,7 +19,7 @@ public static class CatalogWriteHandler
     /// <param name="db">Catalog database.</param>
     /// <param name="messaging">Cascading message context.</param>
     /// <returns>The created product, or <c>null</c> on a duplicate SKU.</returns>
-    [Transactional]
+    [Transactional(typeof(CatalogDbContext))]
     public static async Task<ProductWriteResult> Handle(
         CreateProductCommand command,
         CatalogDbContext db,
@@ -69,7 +69,7 @@ public static class CatalogWriteHandler
     /// <param name="db">Catalog database.</param>
     /// <param name="messaging">Cascading message context.</param>
     /// <returns>The changed product, or <c>null</c> when it does not exist.</returns>
-    [Transactional]
+    [Transactional(typeof(CatalogDbContext))]
     public static async Task<ProductWriteResult> Handle(
         UpdateProductCommand command,
         CatalogDbContext db,
@@ -107,7 +107,7 @@ public static class CatalogWriteHandler
     /// <param name="db">Catalog database.</param>
     /// <param name="messaging">Cascading message context.</param>
     /// <returns>The deleted product's id, or <c>null</c> when it does not exist.</returns>
-    [Transactional]
+    [Transactional(typeof(CatalogDbContext))]
     public static async Task<ProductWriteResult> Handle(
         DeleteProductCommand command,
         CatalogDbContext db,
