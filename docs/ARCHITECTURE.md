@@ -74,7 +74,8 @@ Target: a local, Docker-based learning demo. Not production hardening.
 - Seed discount codes: `WELCOME10` (10 percent off), `SAVE50K` (50,000 VND off when subtotal is at least 300,000 VND). Currency is VND everywhere.
 - Re-prices every line from Catalog at checkout; the total in `CheckoutRequested` is authoritative.
 - Publishes `CheckoutRequested`. Handles `OrderConfirmed` (clear cart) and `OrderCancelled` (reopen cart).
-- Implemented so far (`src/Shop.Modules.Cart`): the four tables, one cart row per customer created on first access, the four non-checkout endpoints of `docs/CONTRACTS.md` section 2, prices read through `ICatalogQueries` (`Shop.Modules.Catalog.PublicApi`) and stored as a snapshot per line, and the two discount codes seeded by `CartSeeder`. Checkout, the `CheckingOut` transitions and the order-outcome handlers follow in P3.2 and P3.3.
+- Implemented so far (`src/Shop.Modules.Cart`): the four tables, one cart row per customer created on first access, the five endpoints of `docs/CONTRACTS.md` section 2, prices read through `ICatalogQueries` (`Shop.Modules.Catalog.PublicApi`) and stored as a snapshot per line, and the two discount codes seeded by `CartSeeder`.
+- `POST /cart/checkout` runs in a `[Transactional]` handler: it re-prices every line from Catalog, freezes the cart, stores the `Idempotency-Key` (unique key per customer -> `order_id`) and publishes `CheckoutRequested` through the same outbox transaction, so the frozen cart, the key and the message are one commit. The replay of a key answers `202` with the same `orderId` and publishes nothing. The order-outcome handlers follow in P3.3.
 
 **Ordering** - order aggregate and the saga.
 - Tables: `ordering.orders`, `ordering.order_lines`, saga state in the Wolverine saga storage.

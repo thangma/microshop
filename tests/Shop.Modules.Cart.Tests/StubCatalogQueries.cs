@@ -25,6 +25,16 @@ internal sealed class StubCatalogQueries : ICatalogQueries
         return id;
     }
 
+    /// <summary>Changes a product's price, so a test can prove checkout re-prices from Catalog.</summary>
+    /// <param name="productId">Product id.</param>
+    /// <param name="price">New price.</param>
+    internal void SetPrice(Guid productId, decimal price)
+    {
+        CatalogProductSummary current = _products[productId];
+
+        _products[productId] = current with { Price = price, Version = current.Version + 1 };
+    }
+
     /// <inheritdoc />
     public Task<CatalogProductSummary?> FindProductAsync(Guid productId, CancellationToken cancellationToken) =>
         Task.FromResult(_products.TryGetValue(productId, out CatalogProductSummary? product) ? product : null);
