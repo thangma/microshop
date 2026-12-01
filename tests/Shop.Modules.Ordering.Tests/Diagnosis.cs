@@ -54,8 +54,15 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
 
         List<string> found = [invoked, $"orders={orders}", $"mine={mine}"];
 
-        object graph = fixture.Services.GetRequiredService<IWolverineRuntime>().Handlers;
-        var chainFor = graph.GetType().GetMethod("ChainFor", [typeof(Type)]);
+        object runtime = fixture.Services.GetRequiredService<IWolverineRuntime>();
+        object? graph = runtime.GetType().GetProperty("Handlers")?.GetValue(runtime);
+        var chainFor = graph?.GetType().GetMethod("ChainFor", [typeof(Type)]);
+
+        if (graph is null)
+        {
+            found.Add("no handler graph");
+        }
+
 
         foreach (Type type in (Type[])[typeof(CheckoutRequested), typeof(Shop.Messages.Ordering.OrderConfirmed), typeof(Shop.Messages.Catalog.ReserveStock)])
         {
@@ -64,7 +71,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
             found.Add($"{type.Name}: {(chain is null ? "no chain" : "chain")}");
         }
 
-        System.Reflection.PropertyInfo? chains = graph.GetType().GetProperty("Chains");
+        System.Reflection.PropertyInfo? chains = graph?.GetType().GetProperty("Chains");
 
         if (chains?.GetValue(graph) is System.Collections.IEnumerable each)
         {
