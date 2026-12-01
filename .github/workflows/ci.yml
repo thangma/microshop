@@ -60,11 +60,11 @@ jobs:
         if: failure()
         run: |
           grep -E '^   FAIL' verify.log 2>/dev/null | sed 's/^/::error::/' || true
-          for f in .verify/*.log; do
-            [ -f "$f" ] || continue
-            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$f" | head -40 | sed 's/^/::error::/' || true
-            grep -A12 'Error Message:' "$f" | head -40 | sed 's/^/::error::/' || true
-            # An error that matches none of the patterns above (a broken solution file, a failed
-            # restore, a tool that refuses to start) still has to be readable from the check run.
-            tail -n 12 "$f" | sed 's/^/::error::/' || true
-          done
+          # GitHub caps the annotations per step, so only the first failing log is described, with the
+          # lines that carry the cause: the compiler diagnostics, then the tail - a broken solution
+          # file or a failed restore says nothing on a "file:line: error" line.
+          first=$(grep -E '^   FAIL' verify.log 2>/dev/null | head -1 | sed -n 's/.*log: \(.*\))/\1/p')
+          if [ -n "$first" ] && [ -f "$first" ]; then
+            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$first" | head -6 | sed 's/^/::error::/' || true
+            tail -n 6 "$first" | sed 's/^/::error::/' || true
+          fi
