@@ -16,8 +16,9 @@ internal sealed class RabbitManagement(HttpClient http)
     /// </summary>
     /// <param name="exchange">Exchange name, for example <c>shop.events</c>.</param>
     /// <param name="queueName">Queue name to declare.</param>
+    /// <param name="routingKey">Binding key; <c>#</c> by default, which matches every routing key.</param>
     /// <returns>The queue, ready to read from.</returns>
-    internal async Task<RabbitQueue> BindQueueAsync(string exchange, string queueName)
+    internal async Task<RabbitQueue> BindQueueAsync(string exchange, string queueName, string routingKey = "#")
     {
         using (HttpResponseMessage created = await http.PutAsJsonAsync(
                    $"/api/queues/{_vhost}/{queueName}",
@@ -38,7 +39,7 @@ internal sealed class RabbitManagement(HttpClient http)
         {
             using HttpResponseMessage bound = await http.PostAsJsonAsync(
                 $"/api/bindings/{_vhost}/e/{exchange}/q/{queueName}",
-                new { routing_key = string.Empty, arguments = new { } });
+                new { routing_key = routingKey, arguments = new { } });
 
             if (bound.IsSuccessStatusCode)
             {

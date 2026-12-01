@@ -70,7 +70,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 - [x] **P4.1 Messages.** Add all messages from CONTRACTS section 1 to `Shop.Messages`, with snapshot tests.
   Verify: contract tests pass.
-- [ ] **P4.2 Catalog stock reservation.** Handlers for `ReserveStock` (all-or-nothing), `ReleaseStock`, `OrderConfirmed`; reservation table with unique `(order_id, product_id)`; admin stock endpoint.
+- [x] **P4.2 Catalog stock reservation.** Handlers for `ReserveStock` (all-or-nothing), `ReleaseStock`, `OrderConfirmed`; reservation table with unique `(order_id, product_id)`; admin stock endpoint.
   Verify: unit + integration tests including replay of each message.
 - [ ] **P4.3 Payment service.** `Shop.Services.Payment` with `AuthorizePayment`, `VoidPayment`, mock behavior endpoints, own schema and outbox. Dockerfile.
   Verify: integration tests for each mock mode.

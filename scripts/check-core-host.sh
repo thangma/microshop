@@ -74,16 +74,17 @@ else
     bad "wolverine_core has no tables after migrate (got '${tables:-<empty>}')"
 fi
 
-# The Catalog module owns catalog.products/catalog.stock, created by its own migration: this is
-# what proves the module was really registered with the host and not only with the test fixture.
+# The Catalog module owns catalog.products/catalog.stock/catalog.reservations, created by its
+# own migrations: this is what proves the module was really registered with the host and not only
+# with the test fixture.
 catalog_tables=$(docker compose --env-file "$ENV_FILE" -f deploy/docker-compose.yml exec -T postgres \
     psql -U "${POSTGRES_USER:-postgres}" -d shop -tAc \
-    "select count(*) from information_schema.tables where table_schema = 'catalog' and table_name in ('products', 'stock', '__ef_migrations')" 2>/dev/null)
+    "select count(*) from information_schema.tables where table_schema = 'catalog' and table_name in ('products', 'stock', 'reservations', '__ef_migrations')" 2>/dev/null)
 catalog_tables=${catalog_tables//[[:space:]]/}
-if [[ "${catalog_tables:-0}" == "3" ]]; then
-    ok 'migrate created catalog.products, catalog.stock and the EF history table'
+if [[ "${catalog_tables:-0}" == "4" ]]; then
+    ok 'migrate created catalog.products, catalog.stock, catalog.reservations and the EF history table'
 else
-    bad "catalog schema is missing tables after migrate (found ${catalog_tables:-0} of 3)"
+    bad "catalog schema is missing tables after migrate (found ${catalog_tables:-0} of 4)"
 fi
 
 # Cart owns four tables (docs/ARCHITECTURE.md section 4), created by its own migration.

@@ -66,6 +66,7 @@ Target: a local, Docker-based learning demo. Not production hardening.
 - Implemented in `src/Shop.Modules.Catalog`: `catalog.products` and `catalog.stock`, `CatalogDbContext`, an initial migration, the six endpoints of `docs/CONTRACTS.md` section 2 and an `IProductCache` with a Redis implementation (`catalog:product:{id}`, 5 minute TTL, evicted on every write).
 - The two product events leave through Wolverine's EF Core transactional outbox: endpoints validate and then invoke a `[Transactional]` handler (`src/Shop.Modules.Catalog/Handlers/CatalogWriteHandler.cs`), so the row, its stock row and the outgoing messages commit together and `ProductUpserted`/`ProductDeleted` reach the `shop.events` exchange. The handler publishes, the middleware saves; no handler calls `SaveChanges` on the outbox path.
 - `seed` writes the 20 development products of `docs/CONTRACTS.md` section 3 through that same command (`CatalogSeeder` -> `IModuleSeeder`), so every seeded product publishes through the outbox and a second run is a no-op.
+- Stock is a two-phase handshake with Ordering (`src/Shop.Modules.Catalog/Handlers/StockReservationHandler.cs`, three `[Transactional]` handlers). `ReserveStock` takes a `for update` lock on the stock rows of the order, sums the units still `Reserved` for each product and either reserves every line (`StockReserved`) or none of them (`StockReservationFailed` with the products that do not fit). `ReleaseStock` marks the hold `Released`, `OrderConfirmed` marks it `Committed`, decrements `on_hand` and evicts the cached product, because a cached payload carries `onHand`. Rows are keyed by `(order_id, product_id)` and stay behind after the hold ends, so a replay of any of the three messages finds nothing left to do; a reservation for an order that already has rows answers `StockReserved` again instead of reserving twice.
 
 **Cart** - carts, discounts, checkout.
 - Tables: `cart.carts`, `cart.cart_items`, `cart.discount_codes`, `cart.idempotency_keys`.
@@ -110,6 +111,7 @@ All schemas live in database `shop` except Keycloak's. Each module connects with
 3. Everything else is an async message over RabbitMQ, **even between modules in the same process**. This is deliberate: one code path, real at-least-once practice, and extraction later is a deployment change.
 4. Every publish happens through the Wolverine transactional outbox, in the same database transaction as the state change.
 5. Handlers are idempotent (inbox de-duplication plus natural keys, see CONVENTIONS).
+6. `shop.events` is a **topic** exchange. Every message is published under the routing key `<owner>.<message-kebab>` derived from its namespace (`Shop.Messages.Catalog.StockReserved` -> `catalog.stock-reserved`), and every consumer owns one queue named after its module (`catalog`) bound to exactly the keys it handles. `MessagingConventions` (`Shop.BuildingBlocks.Messaging`) implements both sides, so a module never hand-writes a routing key or binds a wildcard.
 
 ## 7. Order saga (orchestrated by Ordering)
 
