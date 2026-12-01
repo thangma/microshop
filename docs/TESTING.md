@@ -2,9 +2,10 @@
 
 Two gates decide whether work is done. Both are run by `./scripts/verify.sh`.
 
-CI (`.github/workflows/ci.yml`) mirrors Gate A items 1, 2 and 7 on a clean runner for every push to `main`
-and every pull request, so the checks are reproduced outside one developer's machine. `scripts/verify.sh`
-remains the authoritative gate: it runs everything, CI runs a subset.
+CI (`.github/workflows/ci.yml`) mirrors Gate A items 1, 2, 3 and 7 on a clean runner for every push, on any
+branch, so a branch can be verified without an open pull request and the checks are reproduced outside one
+developer's machine. `scripts/verify.sh` remains the authoritative gate: it runs everything, CI runs a subset.
+A green check is a precondition for merging, not something to re-run afterwards.
 
 ## 1. Gate A: static and in-process
 

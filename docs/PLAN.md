@@ -10,7 +10,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 - [x] **P0.1 Solution skeleton.** `Shop.sln`, `global.json` (.NET 10 SDK), `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `.gitignore`, `.dockerignore`, short `README.md` (quick start plus one line pointing contributors and agents at `AGENTS.md` and `docs/`). Create every project listed in AGENTS.md layout as an empty compiling project with the correct references (CONVENTIONS section 3 and 4), plus `Shop.Core` minimal host returning 200 on `/health/live`.
   Verify: `dotnet build Shop.sln -warnaserror`
-- [ ] **P0.2 BuildingBlocks.** `AddShopTelemetry`, `AddShopAuth` (JWT bearer with separate metadata address and valid issuer, role policies `admin` and `customer`), `AddShopMessaging` (Wolverine + RabbitMQ + PostgreSQL outbox/inbox, options validated on start), `AddShopProblemDetails`, `MapShopHealth`. Unit tests for options binding and validation failures.
+- [x] **P0.2 BuildingBlocks.** `AddShopTelemetry`, `AddShopAuth` (JWT bearer with separate metadata address and valid issuer, role policies `admin` and `customer`), `AddShopMessaging` (Wolverine + RabbitMQ + PostgreSQL outbox/inbox, options validated on start), `AddShopProblemDetails`, `MapShopHealth`. Unit tests for options binding and validation failures.
   Verify: `dotnet test --filter "Category=Unit"`
 - [ ] **P0.3 Architecture tests.** `tests/Shop.ArchitectureTests` implementing every rule in CONVENTIONS section 4, including the banned-package rule. Prove a forbidden reference fails the test (document how in a code comment, do not commit the violation).
   Verify: `dotnet test tests/Shop.ArchitectureTests`
