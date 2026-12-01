@@ -282,14 +282,29 @@ gate_b_no_dead_letters() {
     local queues
     queues=$(curl -fsS -u "$user:$secret" "http://localhost:15672/api/queues") || return 1
 
-    if ! printf '%s' "$queues" | grep -qE '"(name|queue)": *"[^"]*(_error|_dead|\.dlq|dead-letter)'; then
-        printf 'no dead-letter queue found in the broker\n'
-        return 0
-    fi
+    # A queue is a dead-letter queue by its name, and it is a problem only while it still holds
+    # messages (docs/TESTING.md section 2). Matching the raw JSON is not enough: every queue
+    # arguments block carries x-dead-letter-exchange, which is a declaration, not a message.
+    printf '%s' "$queues" | python3 -c '
+import json, re, sys
 
-    printf '%s' "$queues" | grep -E '"(name|queue)": *"[^"]*(_error|_dead|\.dlq)' | head -20
-    printf 'dead-letter queue(s) above: drain or replay them before closing the gate\n'
-    return 1
+suffix = re.compile(r"(_error|\.error|_dead|\.dlq|dead-letter)$", re.IGNORECASE)
+offenders = []
+seen = []
+for queue in json.load(sys.stdin):
+    name = queue.get("name", "")
+    if not suffix.search(name):
+        continue
+    messages = queue.get("messages", 0) or 0
+    seen.append("%s holds %d message(s)" % (name, messages))
+    if messages > 0:
+        offenders.append(name)
+
+print("dead-letter queues: %s" % (", ".join(seen) if seen else "none"))
+if offenders:
+    print("drain or replay these before closing the gate: %s" % ", ".join(offenders))
+    raise SystemExit(1)
+'
 }
 
 if [[ $RUN_A -eq 0 && $RUN_B -eq 0 ]]; then
