@@ -77,12 +77,6 @@ public sealed class OrderFlowFixture : IAsyncLifetime
         Uri amqp = new(_rabbitmq.GetConnectionString());
         string[] credentials = amqp.UserInfo.Split(':');
 
-        HttpClient management = new() { BaseAddress = new Uri($"http://{amqp.Host}:15672") };
-        management.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}")));
-        _rabbit = new RabbitManagement(management);
-
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Environment.EnvironmentName = Environments.Development;
@@ -175,9 +169,10 @@ public sealed class OrderFlowFixture : IAsyncLifetime
                 $"http://{_rabbitmq.Hostname}:{_rabbitmq.GetMappedPublicPort(15672)}",
                 UriKind.Absolute),
         };
-        management.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+        management.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}")));
+        _rabbit = new RabbitManagement(management);
     }
 
     public async Task DisposeAsync()
