@@ -14,7 +14,6 @@ using Shop.BuildingBlocks.Messaging;
 using Shop.BuildingBlocks.Modules;
 using Shop.Modules.Cart;
 using Shop.Modules.Catalog;
-using Shop.Modules.Ordering;
 using Shop.Services.Payment;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;

@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Shop.BuildingBlocks.Messaging;
 using Shop.BuildingBlocks.Modules;
 using Shop.Messages.Cart;
@@ -12,7 +11,6 @@ using Shop.Messages.Payment;
 using Shop.Modules.Ordering.Data;
 using Shop.Modules.Ordering.Endpoints;
 using Shop.Modules.Ordering.Handlers;
-using Shop.Modules.Ordering.Sagas;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 
