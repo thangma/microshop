@@ -49,7 +49,8 @@ public sealed class AuthExtensionsTests
         AuthorizationPolicy? admin = await policies.GetPolicyAsync(ShopRoles.AdminPolicy);
 
         admin.ShouldNotBeNull();
-        admin.Requirements.ShouldContain(requirement =>
-            requirement is RolesAuthorizationRequirement roles && roles.AllowedRoles.Contains(ShopRoles.Admin));
+
+        RolesAuthorizationRequirement roles = admin.Requirements.OfType<RolesAuthorizationRequirement>().Single();
+        roles.AllowedRoles.ShouldContain(ShopRoles.Admin);
     }
 }
