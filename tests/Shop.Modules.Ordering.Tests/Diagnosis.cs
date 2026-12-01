@@ -1,9 +1,7 @@
 using System.Globalization;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shop.Messages.Cart;
-using Shop.Modules.Ordering.Data;
 using Xunit;
 
 namespace Shop.Modules.Ordering.Tests;
