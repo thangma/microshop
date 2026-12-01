@@ -20,7 +20,7 @@ namespace Shop.Modules.Ordering;
 public sealed class OrderingModule : IShopModule
 {
     /// <summary>The local queue the saga's own timers come back on; it never reaches the broker.</summary>
-    private const string TimerQueue = "ordering-timers";
+    private const string _timerQueue = "ordering-timers";
 
     /// <inheritdoc />
     public string Name => OrderingDbContext.Schema;
@@ -73,8 +73,8 @@ public sealed class OrderingModule : IShopModule
         // deadline an order is waiting on.
         options.Publish(publishing =>
         {
-            publishing.Message<OrderSagaTimeout>().ToLocalQueue(TimerQueue);
-            publishing.Message<OrderPaymentTimeout>().ToLocalQueue(TimerQueue);
+            publishing.Message<OrderSagaTimeout>().ToLocalQueue(_timerQueue);
+            publishing.Message<OrderPaymentTimeout>().ToLocalQueue(_timerQueue);
         });
 
         // Everything that moves an order forward: the checkout, the stock answers, the payment answers
