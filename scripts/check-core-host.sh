@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Core host checks for P2.1: the host composes its modules, the `migrate` command works against the
-# dev stack, and the running host serves the two health endpoints.
+# Core host checks for P2.1-P2.4: the host composes its modules, the `migrate` and `seed` commands
+# work against the dev stack, and the running host serves the two health endpoints.
 #
 # Requires the `core` profile to be up and a .NET SDK on PATH (Gate B runs on a GitHub runner with
 # the SDK pinned by global.json; docs/QUESTIONS.md Q2 explains why the authoring sandbox has none).
@@ -84,6 +84,45 @@ if [[ "${catalog_tables:-0}" == "3" ]]; then
     ok 'migrate created catalog.products, catalog.stock and the EF history table'
 else
     bad "catalog schema is missing tables after migrate (found ${catalog_tables:-0} of 3)"
+fi
+
+# --- seed --------------------------------------------------------------------------------
+
+# P2.4: `seed` writes the 20 products of docs/CONTRACTS.md section 3 through the same command the
+# API uses, so each one also publishes ProductUpserted through the outbox.
+seed_log="$ARTIFACTS/core-seed.log"
+if dotnet run --project src/Shop.Core -- seed >"$seed_log" 2>&1; then
+    ok 'seed exits 0'
+else
+    bad "seed failed: $(tail -n 3 "$seed_log" | tr '\n' ' ')"
+fi
+
+if grep -q 'seed: catalog created 20 product(s), 0 already present' "$seed_log"; then
+    ok 'seed created the 20 products of CONTRACTS section 3'
+else
+    bad "seed did not create 20 products: $(grep 'seed: catalog' "$seed_log" | tail -n 1)"
+fi
+
+if dotnet run --project src/Shop.Core -- seed >>"$seed_log" 2>&1; then
+    ok 'seed is idempotent (second run exits 0)'
+else
+    bad 'the second seed run failed'
+fi
+
+if grep -q 'seed: catalog created 0 product(s), 20 already present' "$seed_log"; then
+    ok 'the second seed run created nothing'
+else
+    bad "the second seed run was not a no-op: $(grep 'seed: catalog' "$seed_log" | tail -n 1)"
+fi
+
+seed_rows=$(docker compose --env-file "$ENV_FILE" -f deploy/docker-compose.yml exec -T postgres \
+    psql -U "${POSTGRES_USER:-postgres}" -d shop -tAc \
+    "select count(*) || ':' || count(distinct sku) from catalog.products" 2>/dev/null)
+seed_rows=${seed_rows//[[:space:]]/}
+if [[ "$seed_rows" == "20:20" ]]; then
+    ok 'catalog.products holds 20 products with 20 distinct SKUs'
+else
+    bad "expected 20 rows with 20 distinct SKUs after seed, got '${seed_rows:-<empty>}'"
 fi
 
 # --- the running host --------------------------------------------------------------------

@@ -139,4 +139,4 @@ Pass-through (same request and response as Core/Search): `GET /bff/web/products`
 
 ## 3. Product seed data
 
-`dotnet run --project src/Shop.Core -- seed` inserts 20 products across 4 categories (`Coffee`, `Equipment`, `Accessories`, `Beans`), prices in VND, stock between 5 and 50, and publishes `ProductUpserted` for each. Re-running is safe (upsert by `Sku`).
+`dotnet run --project src/Shop.Core -- seed` inserts 20 products across 4 categories (`Coffee`, `Equipment`, `Accessories`, `Beans`), prices in VND, stock between 5 and 50, and publishes `ProductUpserted` for each. Re-running is safe (upsert by `Sku`): an existing SKU is left exactly as it is, so a second run creates and publishes nothing.

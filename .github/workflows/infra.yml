@@ -70,7 +70,21 @@ jobs:
 
           for step in data.get("steps", []):
               if step["status"] == "pass":
-                  print(f"::notice title=gate {step['gate']}::{step['label']}")
+                  message = step["label"]
+                  # Scripted steps print one "ok" line per assertion. GitHub caps the annotations
+                  # of a run, so they are folded into the step verdict instead of being printed one
+                  # by one - that keeps all eight verdicts visible.
+                  if step.get("id"):
+                      log = pathlib.Path(".verify") / f"{step['id']}.log"
+                      if log.exists():
+                          checks = [
+                              line[3:].strip()
+                              for line in log.read_text(errors="replace").splitlines()
+                              if line.startswith("ok ")
+                          ]
+                          if checks:
+                              message += ": " + " | ".join(checks)
+                  print(f"::notice title=gate {step['gate']}::{message}")
               elif step["status"] == "skip":
                   print(f"::warning title=gate {step['gate']}::{step['label']}")
 

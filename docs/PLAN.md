@@ -46,7 +46,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: integration tests for each endpoint including 401/403/404 paths.
 - [x] **P2.3 Catalog publishes events.** `ProductUpserted` / `ProductDeleted` via the transactional outbox, with `Version` incrementing. Contract snapshot tests for the message shapes.
   Verify: integration test: creating a product results in a message in a test queue bound to `shop.events`, and no message when the transaction rolls back.
-- [ ] **P2.4 Seed.** `seed` command per CONTRACTS section 3.
+- [x] **P2.4 Seed.** `seed` command per CONTRACTS section 3.
   Verify: running `seed` twice yields 20 products and 20 distinct published upserts for the first run.
 
 **Gate 2:** `./scripts/verify.sh --phase 2` green.
