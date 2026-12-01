@@ -15,7 +15,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
     [Fact]
     public async Task WhatAHandledCheckoutLeavesBehind()
     {
-        Guid orderId = Guid.CreateVersion7();
+        var orderId = Guid.CreateVersion7();
         var checkout = new CheckoutRequested(
             orderId,
             Guid.CreateVersion7(),
@@ -53,7 +53,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
 
             try
             {
-                await using var reader = await command.ExecuteReaderAsync();
+                await using NpgsqlDataReader reader = await command.ExecuteReaderAsync();
 
                 while (await reader.ReadAsync())
                 {
