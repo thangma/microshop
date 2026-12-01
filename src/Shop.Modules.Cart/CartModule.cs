@@ -11,7 +11,6 @@ using Shop.Modules.Cart.Handlers;
 using Shop.Modules.Cart.Seed;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
-using Wolverine.RabbitMQ;
 
 namespace Shop.Modules.Cart;
 
@@ -54,12 +53,8 @@ public sealed class CartModule : IShopModule
         // The checkout handler lives in this assembly, not in the host that composes it.
         options.Discovery.IncludeAssembly(typeof(CheckoutHandler).Assembly);
 
-        // Ordering consumes CheckoutRequested from the shared exchange.
-        options.Publish(publishing =>
-        {
-            publishing.Message<CheckoutRequested>();
-            publishing.ToRabbitExchange(MessagingOptions.DefaultExchange);
-        });
+        // Ordering consumes CheckoutRequested: shop.events, routing key cart.checkout-requested.
+        options.PublishToShopEvents<CheckoutRequested>();
     }
 
     /// <inheritdoc />

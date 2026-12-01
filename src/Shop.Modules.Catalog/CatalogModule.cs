@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shop.BuildingBlocks.Messaging;
 using Shop.BuildingBlocks.Modules;
 using Shop.Messages.Catalog;
+using Shop.Messages.Ordering;
 using Shop.Modules.Catalog.Caching;
 using Shop.Modules.Catalog.Data;
 using Shop.Modules.Catalog.Endpoints;
@@ -15,7 +16,6 @@ using Shop.Modules.Catalog.Seed;
 using StackExchange.Redis;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
-using Wolverine.RabbitMQ;
 
 namespace Shop.Modules.Catalog;
 
@@ -79,13 +79,20 @@ public sealed class CatalogModule : IShopModule
         // The handlers live in this assembly, not in the host that composes it.
         options.Discovery.IncludeAssembly(typeof(CatalogWriteHandler).Assembly);
 
-        // Every product event goes to the shared exchange, where Search and Recommendation bind.
-        options.Publish(publishing =>
-        {
-            publishing.Message<ProductUpserted>();
-            publishing.Message<ProductDeleted>();
-            publishing.ToRabbitExchange(MessagingOptions.DefaultExchange);
-        });
+        // What Catalog publishes: product events for Search and Recommendation, stock events for
+        // Ordering. Each message gets its own routing key on shop.events (docs/CONTRACTS.md 1).
+        options.PublishToShopEvents<ProductUpserted>();
+        options.PublishToShopEvents<ProductDeleted>();
+        options.PublishToShopEvents<StockReserved>();
+        options.PublishToShopEvents<StockReservationFailed>();
+        options.PublishToShopEvents<StockReleased>();
+
+        // What Catalog consumes: the stock commands and the confirmation that commits a reservation.
+        options.ListenToShopEvents(
+            "catalog",
+            typeof(ReserveStock),
+            typeof(ReleaseStock),
+            typeof(OrderConfirmed));
     }
 
     /// <inheritdoc />

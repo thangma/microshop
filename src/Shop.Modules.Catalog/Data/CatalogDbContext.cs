@@ -12,6 +12,8 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
 
     internal DbSet<Stock> Stocks => Set<Stock>();
 
+    internal DbSet<Reservation> Reservations => Set<Reservation>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,6 +50,25 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
             stock.HasKey(entity => entity.ProductId);
             stock.Property(entity => entity.ProductId).HasColumnName("product_id").ValueGeneratedNever();
             stock.Property(entity => entity.OnHand).HasColumnName("on_hand");
+        });
+
+        modelBuilder.Entity<Reservation>(reservation =>
+        {
+            reservation.ToTable("reservations");
+            reservation.HasKey(entity => new { entity.OrderId, entity.ProductId });
+            reservation.Property(entity => entity.OrderId).HasColumnName("order_id").ValueGeneratedNever();
+            reservation.Property(entity => entity.ProductId).HasColumnName("product_id").ValueGeneratedNever();
+            reservation.Property(entity => entity.Quantity).HasColumnName("quantity");
+            reservation.Property(entity => entity.State).HasColumnName("state")
+                .HasMaxLength(16)
+                .HasConversion<string>();
+            reservation.Property(entity => entity.CreatedAt).HasColumnName("created_at").HasColumnType("timestamptz");
+            reservation.Property(entity => entity.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamptz");
+            reservation.HasIndex(entity => entity.OrderId).HasDatabaseName("ix_reservations_order_id");
+            reservation.HasOne<Product>()
+                .WithMany()
+                .HasForeignKey(entity => entity.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

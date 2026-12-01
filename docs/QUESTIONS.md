@@ -96,7 +96,7 @@
 
 **Reason.** The idempotency key is the only thing standing between a client retry and a second order, so it has to be written in the same transaction as the freeze and the publish - that is the whole point of the outbox. Generating the id in Cart means the saga's correlation id exists before any consumer runs, so a retry after a broker hiccup still correlates to one order.
 
-**Known deviation.** `docs/CONTRACTS.md` section 1 describes `shop.events` as a *topic* exchange with routing keys `<owner>.<event-kebab>` and one queue per consumer. Today it is declared as a fanout exchange with no routing keys: there is one publisher and no consumer yet, so a binding without a key is enough, and the tests bind that way. The swap to topic (plus routing keys and per-consumer bindings) belongs to the phase that introduces the first real consumer queue (Ordering in P4, Search/Recommendation in P5/P6); messages do not change, only the bindings do.
+**Known deviation (closed by Q12).** `docs/CONTRACTS.md` section 1 describes `shop.events` as a *topic* exchange with routing keys `<owner>.<event-kebab>` and one queue per consumer. Today it is declared as a fanout exchange with no routing keys: there is one publisher and no consumer yet, so a binding without a key is enough, and the tests bind that way. The swap to topic (plus routing keys and per-consumer bindings) belongs to the phase that introduces the first real consumer queue (Ordering in P4, Search/Recommendation in P5/P6); messages do not change, only the bindings do.
 
 ## Q11 - Why the cart's order-outcome handlers need no bookkeeping (P3.3)
 
@@ -108,3 +108,10 @@
 
 **Consequence for tests.** The two integration tests invoke each handler twice through the real bus (`IMessageBus.InvokeAsync`) and assert the cart is unchanged after the replay, including a replayed `OrderConfirmed` followed by a checkout retry with the same key still answering the original `orderId`.
 
+## Q12 - The exchange is a topic exchange now, and stock is reserved under a row lock (P4.2)
+
+**Decision.** `shop.events` is declared as a topic exchange by `MessagingConventions.PublishToShopEvents` and by the first consumer queue. Routing keys are derived from the message namespace (`<owner>.<message-kebab>`), and every module owns one queue bound to exactly the keys it handles: Catalog listens on `catalog` for `catalog.reserve-stock`, `catalog.release-stock` and `ordering.order-confirmed`. `ReserveStock` locks the order's stock rows (`select ... for update`), reads the units still `Reserved`, and reserves all lines or none. `catalog.reservations` keeps its rows after the hold ends, with `state` moving `Reserved` -> `Committed` or `Released`. `OrderConfirmed` evicts the cached product because `ProductDto.onHand` changes.
+
+**Alternatives.** Keeping the fanout exchange from Q10 and letting every queue receive every message (a consumer then has to cope with message types it has no handler for, and its dead-letter queue fills up); trusting the availability check without a lock (two simultaneous orders can both pass and oversell the last unit); deleting reservation rows on commit/release (drops the audit trail and makes the row count the only evidence that something was reserved); giving `StockReservationFailed` no product list (the order could not explain why it failed).
+
+**Reason.** The fanout deviation was only defensible while nothing consumed; the moment Ordering and Catalog consume, the routing key is what keeps a queue from receiving messages its module cannot deserialize. The lock is the smallest thing that makes the check safe: the reservation table cannot express "on_hand - reserved" as a constraint, so the read has to happen under a lock that orders the concurrent reservations. Keeping the rows lets a reviewer see that a cancelled order released exactly what it held, and it makes the replay rule trivial - `Reserved` is the only state a handler still acts on.

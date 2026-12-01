@@ -43,6 +43,14 @@ public sealed record VoidPayment(Guid OrderId);
 
 `OrderCancelled.Reason` values: `OutOfStock`, `PaymentFailed`, `PaymentTimeout`, `SagaTimeout`.
 
+### Routing keys and queues
+
+`shop.events` is a topic exchange. The routing key of a message is `<owner>.<message-kebab>`, derived from its namespace (`Shop.Messages.Catalog.StockReserved` -> `catalog.stock-reserved`; commands carry the namespace of the module that handles them, so `ReserveStock` is `catalog.reserve-stock`). Each consumer owns one queue and binds only the keys it handles:
+
+| Queue | Bound keys |
+|---|---|
+| `catalog` | `catalog.reserve-stock`, `catalog.release-stock`, `ordering.order-confirmed` |
+
 The block above is also executable: `tests/Shop.Messages.Tests` keeps one JSON file per message under `snapshots/` and fails on a renamed property, a changed parameter order, a dropped field, a new message without a snapshot, or a snapshot that no longer round-trips. Changing a payload therefore means changing this file and the snapshot in the same commit.
 
 ### Who publishes and consumes
