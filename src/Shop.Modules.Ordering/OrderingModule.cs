@@ -10,6 +10,7 @@ using Shop.Messages.Ordering;
 using Shop.Messages.Payment;
 using Shop.Modules.Ordering.Data;
 using Shop.Modules.Ordering.Endpoints;
+using Shop.Modules.Ordering.Sagas;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 
