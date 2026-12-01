@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using JasperFx;
@@ -29,6 +30,10 @@ namespace Shop.Modules.Ordering.Tests;
 /// the broker, so S1 to S4 and S6 exercise the outbox, the queues and the saga exactly as the deployed
 /// stack does - only the timeouts are seconds instead of minutes.
 /// </summary>
+[SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "The log provider holds a queue and is disposed by the host it is registered on, which DisposeAsync stops.")]
 public sealed class OrderFlowFixture : IAsyncLifetime
 {
     private PostgreSqlContainer? _postgres;
