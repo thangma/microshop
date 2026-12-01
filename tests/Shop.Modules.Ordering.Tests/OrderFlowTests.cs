@@ -124,12 +124,12 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
 
         Guid orderId;
 
-        await fixture.StopBrokerAsync();
+        await fixture.RevokeBrokerPermissionsAsync();
 
         try
         {
-            // The checkout commits to the cart database and to the outbox; the broker is gone, so
-            // nothing is delivered yet - and the caller still gets its order id.
+            // The checkout commits to the cart database and to the outbox; the broker refuses every
+            // publish, so nothing is delivered yet - and the caller still gets its order id.
             orderId = await CheckoutAsync(customer);
 
             using HttpResponseMessage early = await fixture.Client.SendAsync(
@@ -139,11 +139,11 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         }
         finally
         {
-            await fixture.StartBrokerAsync();
+            await fixture.RestoreBrokerPermissionsAsync();
         }
 
-        // Nothing was lost: once the broker is back the outbox drains, the saga runs and the order
-        // finishes exactly as it would have without the outage.
+        // Nothing was lost: once the broker accepts the application again the outbox drains, the saga
+        // runs and the order finishes exactly as it would have without the outage.
         JsonElement order = await WaitForOrderAsync(customer, orderId,
             candidate => candidate.GetProperty("status").GetString() != "Pending",
             seconds: 90);

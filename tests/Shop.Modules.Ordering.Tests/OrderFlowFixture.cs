@@ -47,6 +47,8 @@ public sealed class OrderFlowFixture : IAsyncLifetime
 
     private RabbitManagement? _rabbit;
 
+    private string _brokerUser = string.Empty;
+
     public HttpClient Client { get; private set; } = null!;
 
     public IMessageBus Bus { get; private set; } = null!;
@@ -66,49 +68,18 @@ public sealed class OrderFlowFixture : IAsyncLifetime
     internal IServiceProvider Services => _app!.Services;
 
     /// <summary>
-    /// Stops the broker and waits until it really answers nothing, so a checkout that follows is a
-    /// checkout with nowhere to deliver to rather than a race against a connection that is still open.
+    /// Takes the broker away from the application without stopping it: the vhost permissions of the
+    /// application's user are emptied, so every publish and every declaration is refused on the channel
+    /// (S7). Stopping the container is closer to the sentence in docs/TESTING.md but RabbitMQ did not
+    /// come back inside a minute of the restart in CI, and a suite whose broker may or may not return
+    /// cannot tell a broken outbox from a broken fixture (docs/QUESTIONS.md Q17).
     /// </summary>
     /// <returns>A task.</returns>
-    public async Task StopBrokerAsync()
-    {
-        await _rabbitmq!.StopAsync();
+    public Task RevokeBrokerPermissionsAsync() => _rabbit!.SetPermissionsAsync(_brokerUser, "", "", "");
 
-        for (int attempt = 0; attempt < 20; attempt++)
-        {
-            if (!await _rabbit!.IsReachableAsync())
-            {
-                return;
-            }
-
-            await Task.Delay(500);
-        }
-
-        throw new InvalidOperationException("The broker still answered 10 s after it was stopped (S7).");
-    }
-
-    /// <summary>
-    /// Starts the broker again with the same ports and waits for the management API to answer, so a
-    /// test that took the broker away fails at the restart - not thirty seconds later at a wait that
-    /// cannot tell "the broker is still down" from "the outbox never drained".
-    /// </summary>
+    /// <summary>Gives the application's user its permissions back, so the outbox can drain.</summary>
     /// <returns>A task.</returns>
-    public async Task StartBrokerAsync()
-    {
-        await _rabbitmq!.StartAsync();
-
-        for (int attempt = 0; attempt < 120; attempt++)
-        {
-            if (await _rabbit!.IsReachableAsync())
-            {
-                return;
-            }
-
-            await Task.Delay(500);
-        }
-
-        throw new InvalidOperationException("The broker did not answer again within 60 s of a restart (S7).");
-    }
+    public Task RestoreBrokerPermissionsAsync() => _rabbit!.SetPermissionsAsync(_brokerUser, ".*", ".*", ".*");
 
     public async Task InitializeAsync()
     {
@@ -221,6 +192,7 @@ public sealed class OrderFlowFixture : IAsyncLifetime
             "Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}")));
         _rabbit = new RabbitManagement(management);
+        _brokerUser = credentials[0];
     }
 
     public async Task DisposeAsync()

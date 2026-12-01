@@ -83,23 +83,31 @@ internal sealed class RabbitManagement(HttpClient http)
         }
     }
 
-    /// <summary>Whether the management API answers again, used to wait out a broker restart (S7).</summary>
-    /// <returns><c>true</c> when the broker is serving again.</returns>
-    internal async Task<bool> IsReachableAsync()
+    /// <summary>
+    /// Rewrites the permissions of <paramref name="user"/> on the vhost. Empty patterns deny everything,
+    /// which is how S7 takes the broker away from the application while the broker itself stays up: a
+    /// publish is then refused at the channel, exactly as it is when the broker is gone, and the outbox
+    /// keeps the message until the permissions come back.
+    /// </summary>
+    /// <param name="user">Broker user of the application.</param>
+    /// <param name="configure">Configure pattern, <c>.*</c> for full access.</param>
+    /// <param name="write">Write pattern, <c>.*</c> for full access.</param>
+    /// <param name="read">Read pattern, <c>.*</c> for full access.</param>
+    /// <returns>A task.</returns>
+    internal async Task SetPermissionsAsync(string user, string configure, string write, string read)
     {
-        try
-        {
-            using HttpResponseMessage response = await http.GetAsync("/api/overview");
+        using HttpResponseMessage response = await http.PutAsJsonAsync(
+            $"/api/permissions/{_vhost}/{user}",
+            new { configure, write, read });
 
-            return response.IsSuccessStatusCode;
-        }
-#pragma warning disable CA1031 // Same reason as above: the answer is "not yet", not a failure.
-        catch (Exception)
-#pragma warning restore CA1031
+        if (!response.IsSuccessStatusCode)
         {
-            return false;
+            string body = await response.Content.ReadAsStringAsync();
+            throw new HttpRequestException(
+                $"setting the permissions of {user} failed: {response.StatusCode} {body}");
         }
     }
+
 }
 
 /// <summary>One declared queue.</summary>
