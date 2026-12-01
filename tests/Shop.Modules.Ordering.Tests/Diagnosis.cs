@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shop.Messages.Cart;
 using Shop.Modules.Ordering.Data;
-using Wolverine;
 using Xunit;
 
 namespace Shop.Modules.Ordering.Tests;
@@ -17,7 +16,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
     public async Task WhatAHandledCheckoutLeavesBehind()
     {
         Guid orderId = Guid.CreateVersion7();
-        CheckoutRequested checkout = new(
+        var checkout = new CheckoutRequested(
             orderId,
             Guid.CreateVersion7(),
             "diag",
@@ -50,7 +49,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
             await connection.OpenAsync();
 
             await using var command = new NpgsqlCommand("select message_type, exception_message, exception_type from wolverine_core.wolverine_dead_letters", connection);
-            var dead = new List<string>();
+            List<string> dead = [];
 
             try
             {
