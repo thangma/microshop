@@ -26,10 +26,10 @@ public enum OrderSagaState
 /// The orchestrator of docs/ARCHITECTURE.md section 7: one handler per row of that table. It is named
 /// <c>Order</c> on purpose - <see cref="Wolverine.Persistence.Sagas.SagaIdentityAttribute"/> resolves the
 /// saga id from a message member called <c>{saga type}Id</c>, so every message of this contract carries
-/// <c>OrderId</c> and correlates without an attribute. The saga
-/// owns no business data - <c>OrderHandler</c> creates the order row from the same message - and every
-/// handler only decides what happens next, returning the messages to send so the saga state and its
-/// consequences commit in one transaction through the outbox.
+/// <c>OrderId</c> and correlates without an attribute. The saga is the only writer of the order row
+/// (<see cref="IOrderStore"/>, docs/QUESTIONS.md Q15): every handler decides what happens next, writes
+/// the status that decision implies and returns the messages to send, so the row, the saga state and
+/// its consequences commit in one transaction through the outbox.
 /// </summary>
 public sealed class Order : Saga
 {
@@ -267,9 +267,10 @@ public sealed class Order : Saga
     }
 
     /// <summary>
-    /// An authorization for an order whose saga is gone. Nothing happens here: the order already
-    /// reached a final state, and a cancelled order voided its payment while the saga was still
-    /// releasing (docs/QUESTIONS.md Q14 explains why voiding from here would be wrong).
+    /// An authorization for an order whose saga is gone - the tombstone window of
+    /// docs/QUESTIONS.md Q14 has closed. Nothing happens here: the order reached a final state long
+    /// ago, and voiding a payment from a handler that cannot see the order status would refund a
+    /// customer whose order was confirmed.
     /// </summary>
     /// <param name="message">The late authorization.</param>
     public static void NotFound([SagaIdentityFrom(nameof(PaymentAuthorized.OrderId))] PaymentAuthorized message)
