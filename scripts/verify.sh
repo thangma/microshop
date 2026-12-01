@@ -79,6 +79,7 @@ A_SKIPS=()
 B_FAILS=()
 B_SKIPS=()
 B_APPLIED=1
+STEPS=() # "<gate>|<status>|<label>", so a run can be audited without the action logs
 
 # --- helpers -----------------------------------------------------------------------------
 
@@ -92,9 +93,11 @@ run_step() { # run_step <gate> <id> <label> -- <command...>
 
     if "$@" >"$log" 2>&1; then
         printf '   PASS\n'
+        STEPS+=("$gate|pass|$label")
         return 0
     fi
 
+    STEPS+=("$gate|fail|$label")
     printf '   FAIL  (log: .verify/%s.log)\n' "$id"
     tail -n 15 "$log" | sed 's/^/   | /'
     if [[ "$gate" == "A" ]]; then
@@ -108,6 +111,7 @@ run_step() { # run_step <gate> <id> <label> -- <command...>
 skip_step() { # skip_step <gate> <label> <reason>
     local gate=$1 label=$2 reason=$3
     printf '\n== [gate %s] %s\n   SKIP  %s\n' "$gate" "$label" "$reason"
+    STEPS+=("$gate|skip|$label: $reason")
     if [[ "$gate" == "A" ]]; then
         A_SKIPS+=("$label: $reason")
     else
@@ -310,17 +314,18 @@ else
     run_step B b-up "B1 compose up --wait for the profiles of phase $PHASE" -- gate_b_up
     run_step B b-health "B2 /health/ready on every app of phase $PHASE" -- gate_b_health
     run_step B b-db "B3 database boundaries (scenario S10)" -- ./scripts/check-db-boundaries.sh
-    run_step B b-deadletters "B4 no dead-letter queue left over" -- gate_b_no_dead_letters
+    run_step B b-identity "B4 identity: realm, tokens, roles, audience" -- ./scripts/check-keycloak.sh
+    run_step B b-deadletters "B5 no dead-letter queue left over" -- gate_b_no_dead_letters
 
     if [[ "$PHASE" -ge 5 ]]; then
-        run_step B b-smoke "B5 end-to-end smoke" -- ./scripts/smoke.sh
+        run_step B b-smoke "B6 end-to-end smoke" -- ./scripts/smoke.sh
     else
-        skip_step B "B5 end-to-end smoke" "smoke starts in Phase 5"
+        skip_step B "B6 end-to-end smoke" "smoke starts in Phase 5"
     fi
 
     if [[ "$PHASE" -ge 7 ]]; then
-        B_FAILS+=("B6 Tempo trace check is not implemented yet (Phase 7)")
-        printf '\n== [gate B] B6 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
+        B_FAILS+=("B7 Tempo trace check is not implemented yet (Phase 7)")
+        printf '\n== [gate B] B7 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
     fi
 fi
 
@@ -356,6 +361,17 @@ fi
     printf '  "gateB": { "applied": %s, "passed": %s, "failures": %s, "skippedChecks": %s },\n' \
         "$([[ $B_APPLIED -eq 1 ]] && echo true || echo false)" \
         "$B_PASSED" "$(json_array "${B_FAILS[@]}")" "$(json_array "${B_SKIPS[@]}")"
+    printf '  "steps": ['
+    first=1
+    for step in "${STEPS[@]}"; do
+        (( first )) || printf ', '
+        first=0
+        printf '{"gate": "%s", "status": "%s", "label": "%s"}' \
+            "${step%%|*}" \
+            "$(printf '%s' "${step#*|}" | cut -d'|' -f1)" \
+            "$(printf '%s' "${step#*|*|}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+    done
+    printf '],\n'
     printf '  "verdict": "%s"\n' "$VERDICT"
     printf '}\n'
 } >"$STATUS_FILE"
@@ -364,6 +380,12 @@ printf '\n### Summary\n'
 printf 'gate A: %s\n' "$A_PASSED"
 printf 'gate B: %s%s\n' "$B_PASSED" "$([[ $B_APPLIED -eq 0 ]] && echo ' (not applicable)')"
 printf 'verdict: %s\n' "$VERDICT"
+printf '\nsteps:'
+for step in "${STEPS[@]}"; do
+    printf '\n  %-4s %-4s %s' "${step%%|*}" "$(printf '%s' "${step#*|}" | cut -d'|' -f1)" \
+        "${step#*|*|}"
+done
+printf '\n'
 printf 'status written to verify-status.json, logs in .verify/\n'
 
 [[ "$VERDICT" == pass ]] || exit 1
