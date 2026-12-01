@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Wolverine;
 using Npgsql;
 using Shop.Messages.Cart;
 using Shop.Modules.Ordering.Data;
@@ -52,6 +53,32 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
         }
 
         List<string> found = [invoked, $"orders={orders}", $"mine={mine}"];
+
+        object graph = fixture.Services.GetRequiredService<IWolverineRuntime>().Handlers;
+        var chainFor = graph.GetType().GetMethod("ChainFor", [typeof(Type)]);
+
+        foreach (Type type in (Type[])[typeof(CheckoutRequested), typeof(Shop.Messages.Ordering.OrderConfirmed), typeof(Shop.Messages.Catalog.ReserveStock)])
+        {
+            object? chain = chainFor?.Invoke(graph, [type]);
+
+            found.Add($"{type.Name}: {(chain is null ? "no chain" : "chain")}");
+        }
+
+        System.Reflection.PropertyInfo? chains = graph.GetType().GetProperty("Chains");
+
+        if (chains?.GetValue(graph) is System.Collections.IEnumerable each)
+        {
+            List<string> names = [];
+
+            foreach (object? chain in each)
+            {
+                names.Add(chain?.GetType().GetProperty("MessageType")?.GetValue(chain) is Type message
+                    ? message.Name
+                    : chain?.GetType().Name ?? "?");
+            }
+
+            found.Add($"chains: {string.Join(", ", names)}");
+        }
 
         await using (var connection = new NpgsqlConnection(fixture.ConnectionString))
         {
