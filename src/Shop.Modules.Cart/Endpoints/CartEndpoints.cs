@@ -4,10 +4,12 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Shop.BuildingBlocks.Auth;
+using Shop.Modules.Cart.Commands;
 using Shop.Modules.Cart.Contracts;
 using Shop.Modules.Cart.Data;
 using Shop.Modules.Cart.Domain;
 using Shop.Modules.Catalog.PublicApi;
+using Wolverine;
 
 namespace Shop.Modules.Cart.Endpoints;
 
@@ -34,6 +36,7 @@ internal static class CartEndpoints
         group.MapPut("/items/{productId:guid}", PutItemAsync);
         group.MapDelete("/items/{productId:guid}", DeleteItemAsync);
         group.MapPost("/discount", ApplyDiscountAsync);
+        group.MapPost("/checkout", CheckoutAsync);
     }
 
     private static async Task<IResult> GetAsync(
@@ -206,6 +209,50 @@ internal static class CartEndpoints
         cart.DiscountCode = code;
 
         return Results.Ok(await SaveAndLoadAsync(db, cart, cancellationToken).ConfigureAwait(false));
+    }
+
+    private static async Task<IResult> CheckoutAsync(
+        HttpContext http,
+        IMessageBus bus,
+        CancellationToken cancellationToken)
+    {
+        string? customerId = CustomerId(http.User);
+
+        if (customerId is null)
+        {
+            return Problem(401, "missing-subject", "The access token carries no 'sub' claim.");
+        }
+
+        string? key = http.Request.Headers["Idempotency-Key"].FirstOrDefault();
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            Dictionary<string, string[]> errors = new()
+            {
+                ["Idempotency-Key"] = ["the Idempotency-Key header is required"],
+            };
+
+            return Problem(400, "invalid-request", "The request is missing its idempotency key.", errors);
+        }
+
+        CheckoutResult result = await bus
+            .InvokeAsync<CheckoutResult>(new CheckoutCartCommand(customerId, key.Trim()), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (result.Failure is CheckoutFailure.MissingCart or CheckoutFailure.EmptyCart)
+        {
+            return Problem(422, "empty-cart", "There is nothing to check out.");
+        }
+
+        if (result.Failure == CheckoutFailure.ProductUnavailable)
+        {
+            return Problem(
+                422,
+                "invalid-cart",
+                $"Product '{result.UnavailableProductId}' no longer exists; remove it from the cart.");
+        }
+
+        return Results.Accepted(value: new { orderId = result.OrderId });
     }
 
     /// <summary>

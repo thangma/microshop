@@ -88,3 +88,13 @@
 
 **Gate B consequence.** `B6` now also asserts the four `cart.*` tables exist after `migrate` and that `seed` left exactly two discount codes.
 
+## Q10 - What checkout guarantees (P3.2)
+
+**Decision.** `POST /api/v1/cart/checkout` requires `Idempotency-Key` (`400 invalid-request` without it), runs one `[Transactional]` handler and answers `202` with `{ orderId }`. Inside that transaction: re-price every line from `ICatalogQueries` (the line snapshots are what the customer saw, the message carries today's prices), read the discount rule again against the re-priced subtotal, set the cart to `CheckingOut`, insert the idempotency key (`cart.idempotency_keys`, unique key per customer -> `order_id`) and publish `CheckoutRequested`. A repeated key answers `202` with the stored `orderId` and publishes nothing, even after the cart is frozen. A missing cart and an empty cart are both `422 empty-cart`; a line whose product disappeared is `422 invalid-cart` with the product id. The cart DbContext now uses `AddDbContextWithWolverineIntegration` with the `wolverine_core` outbox schema, exactly like Catalog.
+
+**Alternatives.** Generating the `OrderId` in Ordering (then a retried checkout cannot answer with a stable id), treating a repeat key as `409` (the contract says the same key returns the same `orderId`), publishing before the transaction commits, keeping the snapshot price as the order price (it would let a stale price become an order).
+
+**Reason.** The idempotency key is the only thing standing between a client retry and a second order, so it has to be written in the same transaction as the freeze and the publish - that is the whole point of the outbox. Generating the id in Cart means the saga's correlation id exists before any consumer runs, so a retry after a broker hiccup still correlates to one order.
+
+**Known deviation.** `docs/CONTRACTS.md` section 1 describes `shop.events` as a *topic* exchange with routing keys `<owner>.<event-kebab>` and one queue per consumer. Today it is declared as a fanout exchange with no routing keys: there is one publisher and no consumer yet, so a binding without a key is enough, and the tests bind that way. The swap to topic (plus routing keys and per-consumer bindings) belongs to the phase that introduces the first real consumer queue (Ordering in P4, Search/Recommendation in P5/P6); messages do not change, only the bindings do.
+
