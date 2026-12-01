@@ -47,6 +47,8 @@ public sealed class OrderFlowFixture : IAsyncLifetime
 
     private RabbitManagement? _rabbit;
 
+    private string _brokerUser = string.Empty;
+
     public HttpClient Client { get; private set; } = null!;
 
     public IMessageBus Bus { get; private set; } = null!;
@@ -64,6 +66,20 @@ public sealed class OrderFlowFixture : IAsyncLifetime
         : _rabbit.DescribeQueuesAsync();
 
     internal IServiceProvider Services => _app!.Services;
+
+    /// <summary>
+    /// Takes the broker away from the application without stopping it: the vhost permissions of the
+    /// application's user are emptied, so every publish and every declaration is refused on the channel
+    /// (S7). Stopping the container is closer to the sentence in docs/TESTING.md but RabbitMQ did not
+    /// come back inside a minute of the restart in CI, and a suite whose broker may or may not return
+    /// cannot tell a broken outbox from a broken fixture (docs/QUESTIONS.md Q17).
+    /// </summary>
+    /// <returns>A task.</returns>
+    public Task RevokeBrokerPermissionsAsync() => _rabbit!.SetPermissionsAsync(_brokerUser, "", "", "");
+
+    /// <summary>Gives the application's user its permissions back, so the outbox can drain.</summary>
+    /// <returns>A task.</returns>
+    public Task RestoreBrokerPermissionsAsync() => _rabbit!.SetPermissionsAsync(_brokerUser, ".*", ".*", ".*");
 
     public async Task InitializeAsync()
     {
@@ -176,6 +192,7 @@ public sealed class OrderFlowFixture : IAsyncLifetime
             "Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}")));
         _rabbit = new RabbitManagement(management);
+        _brokerUser = credentials[0];
     }
 
     public async Task DisposeAsync()

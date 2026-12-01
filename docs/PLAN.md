@@ -76,7 +76,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: integration tests for each mock mode.
 - [x] **P4.4 Ordering and saga.** Order aggregate and saga exactly as ARCHITECTURE section 7 (states, 120 s payment timeout, 300 s saga timeout, void on late authorization). Order read endpoints. Make timeouts configurable so tests can use seconds.
   Verify: saga unit tests for every transition row; integration tests S1, S2, S3, S4, S6.
-- [ ] **P4.5 Failure resilience.** Scenario S7 (broker outage during checkout) as an integration or E2E test.
+- [x] **P4.5 Failure resilience.** Scenario S7 (broker outage during checkout) as an integration or E2E test.
   Verify: S7 passes.
 
 **Gate 4:** `./scripts/verify.sh --phase 4` green, with S1 to S7 passing.
