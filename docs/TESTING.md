@@ -2,6 +2,10 @@
 
 Two gates decide whether work is done. Both are run by `./scripts/verify.sh`.
 
+CI (`.github/workflows/ci.yml`) mirrors Gate A items 1, 2 and 7 on a clean runner for every push to `main`
+and every pull request, so the checks are reproduced outside one developer's machine. `scripts/verify.sh`
+remains the authoritative gate: it runs everything, CI runs a subset.
+
 ## 1. Gate A: static and in-process
 
 Must all pass:

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../Shop.BuildingBlocks/Shop.BuildingBlocks.csproj" />
+    <ProjectReference Include="../Shop.Messages/Shop.Messages.csproj" />
+    <ProjectReference Include="../Shop.Modules.Catalog.PublicApi/Shop.Modules.Catalog.PublicApi.csproj" />
+  </ItemGroup>
+
+</Project>

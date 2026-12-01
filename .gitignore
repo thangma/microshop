@@ -1,0 +1,52 @@
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+*.userprefs
+.vs/
+.idea/
+*.nupkg
+*.snupkg
+artifacts/
+BenchmarkDotNet.Artifacts/
+
+# Test and tooling output
+TestResults/
+coverage/
+*.coverage
+*.trx
+verify-status.json
+.verify/
+
+# Local configuration and secrets - never commit these
+deploy/.env
+*.env.local
+.env
+.env.*
+!.env.example
+!deploy/.env.example
+
+# Harness-local configuration (see docs/HARNESSES.md section 6)
+.claude/settings.json
+.claude/settings.local.json
+.claude/commands/
+.mcp.json
+.cursor/mcp.json
+CLAUDE.local.md
+AGENTS.local.md
+.vscode/
+
+# Node / Next.js (web/storefront, Phase 8)
+node_modules/
+.next/
+out/
+dist/
+.pnpm-store/
+npm-debug.log*
+yarn-error.log*
+
+# Docker / OS noise
+*.log
+.DS_Store
+Thumbs.db

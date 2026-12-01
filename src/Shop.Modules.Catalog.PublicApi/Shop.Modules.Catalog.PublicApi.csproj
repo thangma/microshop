@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../Shop.Messages/Shop.Messages.csproj" />
+  </ItemGroup>
+
+</Project>

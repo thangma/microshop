@@ -1,0 +1,17 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- Central package management (CONVENTIONS section 1): exact versions only, no floating ranges. -->
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      No package yet. Each task adds its <PackageVersion Include="..." Version="x.y.z" />
+      here in the same commit that introduces the dependency, and the license note goes
+      to docs/QUESTIONS.md when the package is not listed in docs/CONVENTIONS.md.
+    -->
+  </ItemGroup>
+
+</Project>

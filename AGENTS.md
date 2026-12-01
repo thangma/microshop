@@ -74,6 +74,7 @@ If a requirement is ambiguous or two docs disagree: pick the simplest option tha
 │   ├── postgres/init/          01-init.sh (databases, schemas, roles, pgvector)
 │   ├── keycloak/shop-realm.json
 │   ├── otel/otel-collector.yaml  prometheus/  tempo/  loki/  grafana/provisioning/
+├── .github/workflows/ci.yml    mirrors Gate A items 1, 2 and 7 on a clean runner
 ├── scripts/                    verify.sh  smoke.sh  get-token.sh  check-agent-docs.sh
 ├── src/
 │   ├── Shop.BuildingBlocks/            telemetry, auth, messaging, problem details, health
