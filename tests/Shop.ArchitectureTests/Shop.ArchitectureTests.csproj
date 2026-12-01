@@ -1,11 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
   <ItemGroup>
-    <ProjectReference Include="../../src/Shop.BuildingBlocks/Shop.BuildingBlocks.csproj" />
-    <ProjectReference Include="../../src/Shop.Messages/Shop.Messages.csproj" />
-    <ProjectReference Include="../../src/Shop.Modules.Catalog/Shop.Modules.Catalog.csproj" />
-    <ProjectReference Include="../../src/Shop.Modules.Cart/Shop.Modules.Cart.csproj" />
-    <ProjectReference Include="../../src/Shop.Modules.Ordering/Shop.Modules.Ordering.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
+
+  <!--
+    Deliberately no ProjectReference: these tests read the .csproj files and
+    Directory.Packages.props as text. A project reference would make this project part of
+    the graph it is supposed to police, and would drag every implementation assembly into
+    the build just to inspect a reference list (see docs/QUESTIONS.md, Q3).
+  -->
 
 </Project>

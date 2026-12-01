@@ -48,6 +48,10 @@ Banned: MassTransit, MediatR, AutoMapper, FluentAssertions 8+, anything with a c
 
 Visibility: members are `internal` by default; use `public` only where a framework requires it (Wolverine handlers, endpoint types). The tests check references, not visibility.
 
+The tests read the references each `*.csproj` declares under `src/` and `tests/`, plus `Directory.Packages.props`
+for rule 8. The boundary lives in the project graph, so the rule is checked where it is declared rather than by
+loading assemblies; a violation is proven to fail with an in-memory graph, not by committing one.
+
 ## 5. Messaging with Wolverine
 
 - Naming: events are past tense (`ProductUpserted`), commands are imperative (`ReserveStock`). Names and payloads come from `docs/CONTRACTS.md` only.
@@ -93,7 +97,7 @@ Visibility: members are `internal` by default; use `public` only where a framewo
 
 - Names: `Method_Scenario_ExpectedResult`. Rule CA1707 (no underscores in member names) is therefore
   disabled for `tests/**/*.cs` in `.editorconfig`; it stays on for `src/`.
-- Traits: `[Trait("Category","Unit")]`, `Integration`, `E2E`.
+- Traits: `[Trait("Category","Unit")]`, `Integration`, `Architecture`, `E2E`.
 - Integration tests use Testcontainers (PostgreSQL with pgvector, RabbitMQ). No shared state between tests.
 - Assertions with Shouldly.
 
