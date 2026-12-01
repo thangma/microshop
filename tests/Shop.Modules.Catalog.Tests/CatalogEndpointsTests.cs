@@ -8,7 +8,8 @@ using Xunit;
 namespace Shop.Modules.Catalog.Tests;
 
 [Trait("Category", "Integration")]
-public sealed class CatalogEndpointsTests(CatalogApiFixture fixture) : IClassFixture<CatalogApiFixture>
+[Collection(CatalogApiGroup.Name)]
+public sealed class CatalogEndpointsTests(CatalogApiFixture fixture)
 {
     private const string _productsPath = "/api/v1/catalog/products";
 

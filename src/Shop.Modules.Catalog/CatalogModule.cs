@@ -2,11 +2,17 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Shop.BuildingBlocks.Messaging;
 using Shop.BuildingBlocks.Modules;
+using Shop.Messages.Catalog;
 using Shop.Modules.Catalog.Caching;
 using Shop.Modules.Catalog.Data;
 using Shop.Modules.Catalog.Endpoints;
+using Shop.Modules.Catalog.Handlers;
 using StackExchange.Redis;
+using Wolverine;
+using Wolverine.EntityFrameworkCore;
+using Wolverine.RabbitMQ;
 
 namespace Shop.Modules.Catalog;
 
@@ -30,10 +36,13 @@ public sealed class CatalogModule : IShopModule
                 "ConnectionStrings:Catalog is required: each module owns its connection (CONVENTIONS section 6).");
         }
 
-        services.AddDbContext<CatalogDbContext>(options =>
-            options.UseNpgsql(
+        // The Wolverine integration is what turns "change a row and publish an event" into one
+        // transaction: the outbox rows are written through this DbContext (CONVENTIONS section 5).
+        services.AddDbContextWithWolverineIntegration<CatalogDbContext>(
+            options => options.UseNpgsql(
                 connectionString,
-                npgsql => npgsql.MigrationsHistoryTable("__ef_migrations", CatalogDbContext.Schema)));
+                npgsql => npgsql.MigrationsHistoryTable("__ef_migrations", CatalogDbContext.Schema)),
+            wolverineDatabaseSchema: MessagingOptions.DefaultSchema);
         services.AddScoped<IModuleMigrations, CatalogMigrations>();
 
         string redis = configuration.GetConnectionString("Redis") ?? configuration["Redis:ConnectionString"] ?? string.Empty;
@@ -55,6 +64,23 @@ public sealed class CatalogModule : IShopModule
             return ConnectionMultiplexer.Connect(options);
         });
         services.AddSingleton<IProductCache, RedisProductCache>();
+    }
+
+    /// <inheritdoc />
+    public void ConfigureMessaging(WolverineOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        // The handlers live in this assembly, not in the host that composes it.
+        options.Discovery.IncludeAssembly(typeof(CatalogWriteHandler).Assembly);
+
+        // Every product event goes to the shared exchange, where Search and Recommendation bind.
+        options.Publish(publishing =>
+        {
+            publishing.Message<ProductUpserted>();
+            publishing.Message<ProductDeleted>();
+            publishing.ToRabbitExchange(MessagingOptions.DefaultExchange);
+        });
     }
 
     /// <inheritdoc />

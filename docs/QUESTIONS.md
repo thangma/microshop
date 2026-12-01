@@ -56,3 +56,13 @@
 
 **Gate B consequence.** `B6` now also asserts that `catalog.products`, `catalog.stock` and the EF history table exist after `migrate`, and the module roles gained `CREATE` on the `shop` database (see `docs/INFRA.md` section 4) because PostgreSQL checks that privilege before it checks whether the schema already exists.
 
+## Q7 - How Catalog publishes product events (P2.3)
+
+**Decision.** `ProductUpserted` and `ProductDeleted` live in `src/Shop.Messages/Catalog/ProductEvents.cs` and are published by `[Transactional]` handlers, not by the endpoints. `CatalogDbContext` is registered with `AddDbContextWithWolverineIntegration` (outbox schema `wolverine_core`), `AddShopMessaging` turns on `UseEntityFrameworkCoreTransactions()`, `IShopModule.ConfigureMessaging` is the new hook where a module adds its handler assembly and maps its messages to the `shop.events` exchange, and the endpoints validate a request, call `IMessageBus.InvokeAsync` and then update the cache. `ProductDeleted` carries the last version plus one, and a stock change publishes nothing because stock is not part of either event.
+
+**Alternatives.** Publishing from the endpoint and saving the DbContext separately (a dual write, exactly what the outbox exists to prevent); `IDbContextOutbox<T>` resolved into the endpoint; an `IHostedService` polling an events table we maintain ourselves; making the write endpoints publish by returning cascading messages from minimal-API handlers.
+
+**Reason.** The handler is the only place where the Wolverine middleware can wrap the state change and the publish in one transaction, and keeping validation in the endpoint means a rejected request never reaches the bus. One shared exchange keeps consumers free of publisher knowledge, and naming the exchange in `MessagingOptions` means the host and the tests agree on it. Version-plus-one on deletion gives consumers a monotonic number per product without keeping a row alive just to remember it.
+
+**Consequence for tests.** The integration tests bind their own durable queue to `shop.events` through the RabbitMQ management API, because RabbitMQ 4 refuses transient non-exclusive queues unless the feature is explicitly permitted, and because the management API is the same surface Gate B uses. Each test drains what it does not care about: a queue carries message bodies only, so an old `ProductUpserted` deserializes happily into `ProductDeleted`. Wolverine's conventional discovery also only picks up types whose name ends in `Handler`, which is why the class is `CatalogWriteHandler` and not `CatalogWriteHandlers`.
+

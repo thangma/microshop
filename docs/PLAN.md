@@ -44,7 +44,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: `dotnet run --project src/Shop.Core -- migrate` succeeds against `core` profile.
 - [x] **P2.2 Catalog persistence and API.** Entities, EF Core migrations, endpoints from CONTRACTS section 2 (Catalog), admin-only writes, Problem Details errors, Redis read cache with eviction on update.
   Verify: integration tests for each endpoint including 401/403/404 paths.
-- [ ] **P2.3 Catalog publishes events.** `ProductUpserted` / `ProductDeleted` via the transactional outbox, with `Version` incrementing. Contract snapshot tests for the message shapes.
+- [x] **P2.3 Catalog publishes events.** `ProductUpserted` / `ProductDeleted` via the transactional outbox, with `Version` incrementing. Contract snapshot tests for the message shapes.
   Verify: integration test: creating a product results in a message in a test queue bound to `shop.events`, and no message when the transaction rolls back.
 - [ ] **P2.4 Seed.** `seed` command per CONTRACTS section 3.
   Verify: running `seed` twice yields 20 products and 20 distinct published upserts for the first run.

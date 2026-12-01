@@ -9,6 +9,7 @@
   <ItemGroup Label="Messaging (Wolverine 6.x, MIT)">
     <PackageVersion Include="WolverineFx" Version="6.66.1" />
     <PackageVersion Include="WolverineFx.Postgresql" Version="6.66.1" />
+    <PackageVersion Include="WolverineFx.EntityFrameworkCore" Version="6.66.1" />
     <PackageVersion Include="WolverineFx.RabbitMQ" Version="6.66.1" />
     <!-- Wolverine 6 compiles its handler pipeline at runtime and ships the Roslyn generator
          separately; the host cannot start without it (Wolverine TypeLoadMode.Dynamic). -->
@@ -40,6 +41,7 @@
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <PackageVersion Include="Testcontainers.RabbitMq" Version="4.17.0" />
   </ItemGroup>
 
 </Project>

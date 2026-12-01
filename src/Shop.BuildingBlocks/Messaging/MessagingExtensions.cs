@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Wolverine;
+using Wolverine.EntityFrameworkCore;
 using Wolverine.Postgresql;
 using Wolverine.RabbitMQ;
 
@@ -15,7 +16,16 @@ public static class MessagingExtensions
     /// Options are bound and validated on start so a misconfigured host fails immediately
     /// instead of losing messages later.
     /// </summary>
-    public static IServiceCollection AddShopMessaging(this IServiceCollection services, IConfiguration configuration)
+    /// <param name="services">The host service collection.</param>
+    /// <param name="configuration">The host configuration.</param>
+    /// <param name="configure">
+    /// Optional hook the host uses to let its modules register what they publish and where their
+    /// handlers live, without BuildingBlocks knowing any message type.
+    /// </param>
+    public static IServiceCollection AddShopMessaging(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        Action<WolverineOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -48,6 +58,11 @@ public static class MessagingExtensions
 
             // One node per environment locally: no leader election traffic against the dev broker.
             options.Durability.Mode = DurabilityMode.Solo;
+
+            // A handler's state change and its outgoing messages commit together (CONVENTIONS 5).
+            options.UseEntityFrameworkCoreTransactions();
+
+            configure?.Invoke(options);
         });
 
         return services;
