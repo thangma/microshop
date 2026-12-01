@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Wolverine;
 
 namespace Shop.BuildingBlocks.Modules;
 
@@ -17,6 +18,15 @@ public interface IShopModule
     /// <param name="services">The host service collection.</param>
     /// <param name="configuration">The host configuration.</param>
     void AddServices(IServiceCollection services, IConfiguration configuration);
+
+    /// <summary>
+    /// Registers what the module publishes and whose assembly holds its handlers. The default does
+    /// nothing, so a module without messaging stays a plain module.
+    /// </summary>
+    /// <param name="options">The Wolverine options being built for this host.</param>
+    void ConfigureMessaging(WolverineOptions options)
+    {
+    }
 
     /// <summary>Maps the module endpoints under <c>/api/v1/&lt;module&gt;</c> (CONVENTIONS section 7).</summary>
     /// <param name="endpoints">The host endpoint route builder.</param>

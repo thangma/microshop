@@ -35,7 +35,13 @@ internal static class ShopHost
         builder.Services
             .AddShopTelemetry(builder.Configuration, "core")
             .AddShopAuth(builder.Configuration)
-            .AddShopMessaging(builder.Configuration)
+            .AddShopMessaging(builder.Configuration, options =>
+            {
+                foreach (IShopModule module in ShopModuleRegistry.All)
+                {
+                    module.ConfigureMessaging(options);
+                }
+            })
             .AddShopProblemDetails()
             .AddShopHealth();
 

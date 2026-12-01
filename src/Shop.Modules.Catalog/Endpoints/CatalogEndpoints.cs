@@ -4,8 +4,10 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Shop.BuildingBlocks.Auth;
 using Shop.Modules.Catalog.Caching;
+using Shop.Modules.Catalog.Commands;
 using Shop.Modules.Catalog.Contracts;
 using Shop.Modules.Catalog.Data;
+using Wolverine;
 
 namespace Shop.Modules.Catalog.Endpoints;
 
@@ -67,7 +69,7 @@ internal static class CatalogEndpoints
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var items = products.Select(ToDto).ToList();
+        var items = products.Select(ProductMapping.ToDto).ToList();
 
         return Results.Ok(new ProductPage(items, total, currentPage, size));
     }
@@ -96,7 +98,7 @@ internal static class CatalogEndpoints
             return NotFound(id);
         }
 
-        ProductDto dto = ToDto(product);
+        ProductDto dto = ProductMapping.ToDto(product);
         await cache.StoreAsync(dto, cancellationToken).ConfigureAwait(false);
 
         return Results.Ok(dto);
@@ -104,7 +106,7 @@ internal static class CatalogEndpoints
 
     private static async Task<IResult> CreateAsync(
         CreateProductRequest request,
-        CatalogDbContext db,
+        IMessageBus bus,
         IProductCache cache,
         CancellationToken cancellationToken)
     {
@@ -116,60 +118,36 @@ internal static class CatalogEndpoints
         }
 
         string sku = request.Sku!.Trim();
-        bool skuTaken = await db.Products
-            .AsNoTracking()
-            .AnyAsync(product => product.Sku == sku, cancellationToken)
+        CreateProductCommand command = new(
+            sku,
+            request.Name!.Trim(),
+            request.Description?.Trim() ?? string.Empty,
+            request.Category!.Trim(),
+            request.Price!.Value,
+            NormalizeCurrency(request.Currency),
+            request.OnHand ?? 0);
+
+        ProductWriteResult result = await bus
+            .InvokeAsync<ProductWriteResult>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (skuTaken)
+        if (result.Product is null)
         {
             return Problem(409, "duplicate-sku", $"A product with sku '{sku}' already exists.");
         }
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        var id = Guid.CreateVersion7();
+        await cache.StoreAsync(result.Product, cancellationToken).ConfigureAwait(false);
 
-        Product product = new()
-        {
-            Id = id,
-            Sku = sku,
-            Name = request.Name!.Trim(),
-            Description = request.Description?.Trim() ?? string.Empty,
-            Category = request.Category!.Trim(),
-            Price = request.Price!.Value,
-            Currency = NormalizeCurrency(request.Currency),
-            Version = 1,
-            CreatedAt = now,
-            UpdatedAt = now,
-            Stock = new Stock { ProductId = id, OnHand = request.OnHand ?? 0 },
-        };
-
-        db.Products.Add(product);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        ProductDto dto = ToDto(product);
-        await cache.StoreAsync(dto, cancellationToken).ConfigureAwait(false);
-
-        return Results.Created($"{_basePath}/{id}", dto);
+        return Results.Created($"{_basePath}/{result.Product.Id}", result.Product);
     }
 
     private static async Task<IResult> UpdateAsync(
         Guid id,
         UpdateProductRequest request,
-        CatalogDbContext db,
+        IMessageBus bus,
         IProductCache cache,
         CancellationToken cancellationToken)
     {
-        Product? product = await db.Products
-            .Include(entity => entity.Stock)
-            .FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (product is null)
-        {
-            return NotFound(id);
-        }
-
         Dictionary<string, string[]>? errors = Validate(request);
 
         if (errors is not null)
@@ -177,37 +155,43 @@ internal static class CatalogEndpoints
             return Problem(400, "invalid-request", "The request body is invalid.", errors);
         }
 
-        product.Name = request.Name!.Trim();
-        product.Description = request.Description?.Trim() ?? string.Empty;
-        product.Category = request.Category!.Trim();
-        product.Price = request.Price!.Value;
-        product.Currency = NormalizeCurrency(request.Currency ?? product.Currency);
-        product.Version++;
-        product.UpdatedAt = DateTimeOffset.UtcNow;
+        UpdateProductCommand command = new(
+            id,
+            request.Name!.Trim(),
+            request.Description?.Trim() ?? string.Empty,
+            request.Category!.Trim(),
+            request.Price!.Value,
+            NormalizeCurrency(request.Currency));
 
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await cache.EvictAsync(id, cancellationToken).ConfigureAwait(false);
-
-        return Results.Ok(ToDto(product));
-    }
-
-    private static async Task<IResult> DeleteAsync(
-        Guid id,
-        CatalogDbContext db,
-        IProductCache cache,
-        CancellationToken cancellationToken)
-    {
-        Product? product = await db.Products
-            .FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken)
+        ProductWriteResult result = await bus
+            .InvokeAsync<ProductWriteResult>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (product is null)
+        if (result.Product is null)
         {
             return NotFound(id);
         }
 
-        db.Products.Remove(product);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await cache.EvictAsync(id, cancellationToken).ConfigureAwait(false);
+
+        return Results.Ok(result.Product);
+    }
+
+    private static async Task<IResult> DeleteAsync(
+        Guid id,
+        IMessageBus bus,
+        IProductCache cache,
+        CancellationToken cancellationToken)
+    {
+        ProductWriteResult result = await bus
+            .InvokeAsync<ProductWriteResult>(new DeleteProductCommand(id), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (result.Product is null)
+        {
+            return NotFound(id);
+        }
+
         await cache.EvictAsync(id, cancellationToken).ConfigureAwait(false);
 
         return Results.NoContent();
@@ -216,7 +200,7 @@ internal static class CatalogEndpoints
     private static async Task<IResult> UpdateStockAsync(
         Guid id,
         UpdateStockRequest request,
-        CatalogDbContext db,
+        IMessageBus bus,
         IProductCache cache,
         CancellationToken cancellationToken)
     {
@@ -227,21 +211,15 @@ internal static class CatalogEndpoints
             return Problem(400, "invalid-request", "The request body is invalid.", errors);
         }
 
-        Product? product = await db.Products
-            .Include(entity => entity.Stock)
-            .FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken)
+        ProductWriteResult result = await bus
+            .InvokeAsync<ProductWriteResult>(new UpdateStockCommand(id, request.OnHand.Value), cancellationToken)
             .ConfigureAwait(false);
 
-        if (product is null)
+        if (result.Product is null)
         {
             return NotFound(id);
         }
 
-        product.Stock ??= new Stock { ProductId = product.Id };
-        product.Stock.OnHand = request.OnHand.Value;
-        product.UpdatedAt = DateTimeOffset.UtcNow;
-
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await cache.EvictAsync(id, cancellationToken).ConfigureAwait(false);
 
         return Results.NoContent();
@@ -316,17 +294,4 @@ internal static class CatalogEndpoints
 
     private static string NormalizeCurrency(string? currency) =>
         string.IsNullOrWhiteSpace(currency) ? "VND" : currency.Trim().ToUpperInvariant();
-
-    private static ProductDto ToDto(Product product) => new(
-        product.Id,
-        product.Sku,
-        product.Name,
-        product.Description,
-        product.Category,
-        product.Price,
-        product.Currency,
-        product.Version,
-        product.Stock?.OnHand ?? 0,
-        product.CreatedAt,
-        product.UpdatedAt);
 }

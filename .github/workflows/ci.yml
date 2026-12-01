@@ -63,5 +63,5 @@ jobs:
           for f in .verify/*.log; do
             [ -f "$f" ] || continue
             grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$f" | head -40 | sed 's/^/::error::/' || true
-            grep -A4 'Error Message:' "$f" | head -40 | sed 's/^/::error::/' || true
+            grep -A12 'Error Message:' "$f" | head -40 | sed 's/^/::error::/' || true
           done

@@ -13,11 +13,17 @@ public sealed class MessagingOptions
     /// <summary>Connection used by the transactional outbox, the inbox and the saga storage.</summary>
     public string ConnectionString { get; set; } = string.Empty;
 
+    /// <summary>Default schema holding Wolverine's tables. Created by deploy/postgres/init.</summary>
+    public const string DefaultSchema = "wolverine_core";
+
     /// <summary>Schema holding Wolverine's tables. Created by deploy/postgres/init.</summary>
-    public string Schema { get; set; } = "wolverine_core";
+    public string Schema { get; set; } = DefaultSchema;
+
+    /// <summary>Default exchange every integration event is published to.</summary>
+    public const string DefaultExchange = "shop.events";
 
     /// <summary>Exchange all integration events are published to.</summary>
-    public string Exchange { get; set; } = "shop.events";
+    public string Exchange { get; set; } = DefaultExchange;
 
     public RabbitOptions Rabbit { get; set; } = new();
 
