@@ -31,6 +31,8 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
             order.Property(entity => entity.DiscountAmount).HasColumnName("discount_amount").HasColumnType("numeric(18,2)");
             order.Property(entity => entity.Total).HasColumnName("total").HasColumnType("numeric(18,2)");
             order.Property(entity => entity.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+            order.Property(entity => entity.OrderDeadline).HasColumnName("order_deadline").HasColumnType("timestamptz");
+            order.Property(entity => entity.PaymentDeadline).HasColumnName("payment_deadline").HasColumnType("timestamptz");
             order.Property(entity => entity.CreatedAt).HasColumnName("created_at").HasColumnType("timestamptz");
             order.Property(entity => entity.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamptz");
             order.HasMany(entity => entity.Lines)
@@ -38,6 +40,8 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
                 .HasForeignKey(line => line.OrderId)
                 .OnDelete(DeleteBehavior.Cascade);
             order.HasIndex(entity => entity.CustomerId).HasDatabaseName("ix_orders_customer_id");
+            order.HasIndex(entity => entity.OrderDeadline).HasDatabaseName("ix_orders_order_deadline");
+            order.HasIndex(entity => entity.PaymentDeadline).HasDatabaseName("ix_orders_payment_deadline");
             order.HasIndex(entity => entity.CreatedAt).HasDatabaseName("ix_orders_created_at");
         });
 

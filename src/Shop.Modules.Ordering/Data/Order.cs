@@ -20,6 +20,12 @@ internal sealed class Order
 
     public string Currency { get; set; } = "VND";
 
+    /// <summary>When the whole order runs out of time (docs/ARCHITECTURE.md section 7: 300 s).</summary>
+    public DateTimeOffset OrderDeadline { get; set; }
+
+    /// <summary>When the payment runs out of time, or <c>null</c> while the stock is still being reserved.</summary>
+    public DateTimeOffset? PaymentDeadline { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

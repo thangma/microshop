@@ -55,20 +55,17 @@ public sealed class Order : Saga
     /// <param name="message">The checkout that starts an order.</param>
     /// <param name="options">Timeouts.</param>
     /// <param name="orders">The order row this saga owns.</param>
-    /// <param name="timers">The timers this saga arms.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
     public async Task<OutgoingMessages> Start(
         [SagaIdentityFrom(nameof(CheckoutRequested.OrderId))] CheckoutRequested message,
         OrderingOptions options,
         IOrderStore orders,
-        IOrderTimers timers,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(orders);
-        ArgumentNullException.ThrowIfNull(timers);
 
         Id = message.OrderId;
         State = OrderSagaState.AwaitingStock;
@@ -77,8 +74,8 @@ public sealed class Order : Saga
         Total = message.Total;
         Currency = message.Currency;
 
-        await orders.CreateAsync(message, cancellationToken).ConfigureAwait(false);
-        await timers.ArmOrderAsync(Id, options.SagaTimeout).ConfigureAwait(false);
+        await orders.CreateAsync(message, DateTimeOffset.UtcNow + options.SagaTimeout, cancellationToken)
+            .ConfigureAwait(false);
 
         return
         [
@@ -103,16 +100,18 @@ public sealed class Order : Saga
     /// <summary>Stock is held: charge the customer and arm the payment timeout.</summary>
     /// <param name="message">The reservation.</param>
     /// <param name="options">Timeouts.</param>
-    /// <param name="timers">The timers this saga arms.</param>
+    /// <param name="orders">The order row this saga owns.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What to send next.</returns>
     public async Task<OutgoingMessages> Handle(
         [SagaIdentityFrom(nameof(StockReserved.OrderId))] StockReserved message,
         OrderingOptions options,
-        IOrderTimers timers)
+        IOrderStore orders,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(timers);
+        ArgumentNullException.ThrowIfNull(orders);
 
         if (State != OrderSagaState.AwaitingStock)
         {
@@ -121,7 +120,8 @@ public sealed class Order : Saga
 
         State = OrderSagaState.AwaitingPayment;
 
-        await timers.ArmPaymentAsync(Id, options.PaymentTimeout).ConfigureAwait(false);
+        await orders.ArmPaymentAsync(Id, DateTimeOffset.UtcNow + options.PaymentTimeout, cancellationToken)
+            .ConfigureAwait(false);
 
         return [new AuthorizePayment(Id, CustomerId, Total, Currency)];
     }

@@ -32,6 +32,8 @@ public sealed class InitialOrdering : Migration
                 discount_amount = table.Column<decimal>(type: "numeric(18,2)", nullable: false),
                 total = table.Column<decimal>(type: "numeric(18,2)", nullable: false),
                 currency = table.Column<string>(type: "character varying(3)", maxLength: 3, nullable: false),
+                order_deadline = table.Column<DateTimeOffset>(type: "timestamptz", nullable: false),
+                payment_deadline = table.Column<DateTimeOffset>(type: "timestamptz", nullable: true),
                 created_at = table.Column<DateTimeOffset>(type: "timestamptz", nullable: false),
                 updated_at = table.Column<DateTimeOffset>(type: "timestamptz", nullable: false),
             },
@@ -74,6 +76,19 @@ public sealed class InitialOrdering : Migration
             schema: OrderingDbContext.Schema,
             table: "orders",
             column: "created_at");
+
+        // The deadline sweep of P4.4 asks for the pending orders whose deadline has passed.
+        migrationBuilder.CreateIndex(
+            name: "ix_orders_order_deadline",
+            schema: OrderingDbContext.Schema,
+            table: "orders",
+            column: "order_deadline");
+
+        migrationBuilder.CreateIndex(
+            name: "ix_orders_payment_deadline",
+            schema: OrderingDbContext.Schema,
+            table: "orders",
+            column: "payment_deadline");
     }
 
     /// <inheritdoc />

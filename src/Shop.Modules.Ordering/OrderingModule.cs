@@ -54,7 +54,7 @@ public sealed class OrderingModule : IShopModule
                 npgsql => npgsql.MigrationsHistoryTable("__ef_migrations", OrderingDbContext.Schema)),
             wolverineDatabaseSchema: MessagingOptions.DefaultSchema);
         services.AddScoped<IOrderStore, OrderStore>();
-        services.AddScoped<IOrderTimers, OrderTimers>();
+        services.AddHostedService<OrderDeadlineSweeper>();
         services.AddScoped<IModuleMigrations, OrderingMigrations>();
     }
 
