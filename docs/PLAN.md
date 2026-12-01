@@ -59,7 +59,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: unit tests for discount rules; integration tests for add/update/remove/discount.
 - [x] **P3.2 Checkout.** Idempotent `POST /cart/checkout`: re-price from Catalog, set cart `CheckingOut`, store idempotency key, publish `CheckoutRequested` via outbox, return 202 with `orderId`.
   Verify: integration tests: S5 (same key twice), empty cart returns 422, modification during `CheckingOut` returns 409.
-- [ ] **P3.3 Cart reacts to order outcome.** Handle `OrderConfirmed` (clear) and `OrderCancelled` (reopen), idempotent.
+- [x] **P3.3 Cart reacts to order outcome.** Handle `OrderConfirmed` (clear) and `OrderCancelled` (reopen), idempotent.
   Verify: integration tests with replayed messages.
 
 **Gate 3:** `./scripts/verify.sh --phase 3` green.
