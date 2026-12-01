@@ -169,12 +169,13 @@ public sealed class OrderSagaTests
 
         saga.Handle(new StockReserved(_orderId), _options);
 
-        // A repeated reservation, a repeated decline and a repeated timeout are all ignored once the
-        // saga moved on: at-least-once delivery makes the duplicates the normal case.
+        // A repeated reservation is ignored once the saga moved on: at-least-once delivery makes the
+        // duplicates the normal case. (A repeated timeout is not a duplicate - it is the timeout.)
         saga.Handle(new StockReserved(_orderId), _options).ShouldBeEmpty();
-        saga.Handle(new OrderPaymentTimeout(_orderId, TimeSpan.FromSeconds(120))).ShouldBeEmpty();
+        saga.Handle(new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m));
+        saga.Handle(new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m)).ShouldBeEmpty();
 
-        saga.State.ShouldBe(OrderSagaState.AwaitingPayment);
+        saga.State.ShouldBe(OrderSagaState.Confirmed);
     }
 
     [Fact]
