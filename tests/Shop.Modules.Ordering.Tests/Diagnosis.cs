@@ -64,7 +64,11 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
             "VND");
 
         await fixture.Bus.PublishAsync(checkout);
-        await Task.Delay(12000);
+
+        // Give the reservation time to land, then fire the timer the saga would have scheduled.
+        await Task.Delay(4000);
+        await fixture.Bus.PublishAsync(new Shop.Modules.Ordering.Sagas.OrderPaymentTimeout(orderId, TimeSpan.FromSeconds(3)));
+        await Task.Delay(6000);
 
         List<string> found = [];
 
