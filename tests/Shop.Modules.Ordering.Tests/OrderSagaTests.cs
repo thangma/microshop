@@ -264,6 +264,8 @@ public sealed class OrderSagaTests
         Order.NotFound(new StockReserved(_orderId));
         Order.NotFound(new StockReleased(_orderId));
         Order.NotFound(new PaymentFailed(_orderId, "MockDeclined"));
+        Order.NotFound(new OrderPaymentTimeout(_orderId, TimeSpan.FromSeconds(120)));
+        Order.NotFound(new OrderSagaTimeout(_orderId, TimeSpan.FromSeconds(300)));
         Order.NotFound(new StockReservationFailed(_orderId, "OutOfStock", [_productId]));
         Order.NotFound(Checkout(2));
     }

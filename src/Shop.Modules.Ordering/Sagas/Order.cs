@@ -259,6 +259,20 @@ public sealed class Order : Saga
         ArgumentNullException.ThrowIfNull(message);
     }
 
+    /// <summary>A timer for an order whose saga is gone: nothing to do.</summary>
+    /// <param name="timeout">The timer.</param>
+    public static void NotFound([SagaIdentityFrom(nameof(OrderPaymentTimeout.OrderId))] OrderPaymentTimeout timeout)
+    {
+        ArgumentNullException.ThrowIfNull(timeout);
+    }
+
+    /// <summary>A timer for an order whose saga is gone: nothing to do.</summary>
+    /// <param name="timeout">The timer.</param>
+    public static void NotFound([SagaIdentityFrom(nameof(OrderSagaTimeout.OrderId))] OrderSagaTimeout timeout)
+    {
+        ArgumentNullException.ThrowIfNull(timeout);
+    }
+
     /// <summary>A stock event for an order whose saga is gone: nothing to do.</summary>
     /// <param name="message">The message.</param>
     public static void NotFound([SagaIdentityFrom(nameof(StockReserved.OrderId))] StockReserved message)
