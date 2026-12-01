@@ -33,7 +33,7 @@ Banned: MassTransit, MediatR, AutoMapper, FluentAssertions 8+, anything with a c
 - `Shop.Modules.<Name>`: implementation of one module. One `DbContext`, schema name equals module name in lower case. Exposes exactly two entry points: `Add<Name>Module(IServiceCollection, IConfiguration)` and `Map<Name>Endpoints(IEndpointRouteBuilder)`.
 - `Shop.Modules.<Name>.PublicApi`: interfaces and DTOs other modules may call synchronously (queries only). Create one only when a second module needs it. Today: `Catalog.PublicApi` for Cart.
 - `Shop.Services.<Name>`: independently deployed service. May reference only `Shop.Messages` and `Shop.BuildingBlocks`.
-- `Shop.BuildingBlocks`: cross-cutting setup, no business logic: `AddShopTelemetry`, `AddShopAuth`, `AddShopMessaging`, `AddShopProblemDetails`, `MapShopHealth`.
+- `Shop.BuildingBlocks`: cross-cutting setup, no business logic: `AddShopTelemetry`, `AddShopAuth`, `AddShopMessaging`, `AddShopProblemDetails`, `UseShopProblemDetails`, `AddShopHealth`, `MapShopHealth`. Options classes live next to their extension, bind from configuration, and validate on start through an `IValidateOptions<T>` that a unit test can call directly.
 
 ## 4. Dependency rules (enforced by `Shop.ArchitectureTests`)
 
@@ -91,7 +91,8 @@ Visibility: members are `internal` by default; use `public` only where a framewo
 
 ## 10. Testing conventions
 
-- Names: `Method_Scenario_ExpectedResult`.
+- Names: `Method_Scenario_ExpectedResult`. Rule CA1707 (no underscores in member names) is therefore
+  disabled for `tests/**/*.cs` in `.editorconfig`; it stays on for `src/`.
 - Traits: `[Trait("Category","Unit")]`, `Integration`, `E2E`.
 - Integration tests use Testcontainers (PostgreSQL with pgvector, RabbitMQ). No shared state between tests.
 - Assertions with Shouldly.

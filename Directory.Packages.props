@@ -6,12 +6,26 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
-  <ItemGroup>
-    <!--
-      No package yet. Each task adds its <PackageVersion Include="..." Version="x.y.z" />
-      here in the same commit that introduces the dependency, and the license note goes
-      to docs/QUESTIONS.md when the package is not listed in docs/CONVENTIONS.md.
-    -->
+  <ItemGroup Label="Messaging (Wolverine 6.x, MIT)">
+    <PackageVersion Include="WolverineFx" Version="6.66.1" />
+    <PackageVersion Include="WolverineFx.Postgresql" Version="6.66.1" />
+    <PackageVersion Include="WolverineFx.RabbitMQ" Version="6.66.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="HTTP, auth, telemetry">
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Tests (CONVENTIONS section 2)">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="Shouldly" Version="4.3.0" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
   </ItemGroup>
 
 </Project>

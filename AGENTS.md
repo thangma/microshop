@@ -87,7 +87,7 @@ If a requirement is ambiguous or two docs disagree: pick the simplest option tha
 │   ├── Shop.Modules.Ordering/
 │   ├── Shop.Services.Payment/  Shop.Services.Search/  Shop.Services.Recommendation/
 ├── tests/
-│   ├── Shop.ArchitectureTests/  Shop.Modules.*.Tests/  Shop.E2E/
+│   ├── Shop.ArchitectureTests/  Shop.BuildingBlocks.Tests/  Shop.Modules.*.Tests/  Shop.E2E/
 └── web/storefront/                     Next.js (Phase 8)
 ```
 

@@ -40,16 +40,35 @@ jobs:
           global-json-file: global.json
 
       - name: Restore
-        run: dotnet restore Shop.sln
+        run: |
+          set -o pipefail
+          dotnet restore Shop.sln 2>&1 | tee restore.log
 
       - name: Build (warnings are errors)
-        run: dotnet build Shop.sln -warnaserror --no-restore
+        run: |
+          set -o pipefail
+          dotnet build Shop.sln -warnaserror --no-restore 2>&1 | tee build.log
 
       - name: Format check
-        run: dotnet format Shop.sln --verify-no-changes --no-restore
+        run: |
+          set -o pipefail
+          dotnet format Shop.sln --verify-no-changes --no-restore 2>&1 | tee format.log
 
       - name: Harness-neutral agent docs (Gate A item 7)
         run: ./scripts/check-agent-docs.sh
 
-      # Tests are added in P0.2/P0.3; this step becomes active with the first test project
-      # and then runs `dotnet test Shop.sln --filter "Category!=E2E" --no-build`.
+      - name: Tests (unit, integration, architecture)
+        run: |
+          set -o pipefail
+          dotnet test Shop.sln --filter "Category!=E2E" --no-build 2>&1 | tee test.log
+
+      # Action-log downloads are blocked in some agent environments, so failures are
+      # republished as check-run annotations: those are readable through the checks API.
+      - name: Publish failures as annotations
+        if: failure()
+        run: |
+          for f in restore.log build.log format.log test.log; do
+            [ -f "$f" ] || continue
+            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$f" | head -60 | sed 's/^/::error::/' || true
+            grep -E '^\s*(Failed|Error Message)' "$f" | head -30 | sed 's/^/::error::/' || true
+          done

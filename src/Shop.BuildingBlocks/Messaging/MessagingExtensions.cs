@@ -1,0 +1,48 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Wolverine;
+using Wolverine.Postgresql;
+using Wolverine.RabbitMQ;
+
+namespace Shop.BuildingBlocks.Messaging;
+
+/// <summary>Wolverine over RabbitMQ with the PostgreSQL transactional outbox and inbox.</summary>
+public static class MessagingExtensions
+{
+    /// <summary>
+    /// Registers Wolverine with RabbitMQ as the transport and PostgreSQL as the message store.
+    /// Options are bound and validated on start so a misconfigured host fails immediately
+    /// instead of losing messages later.
+    /// </summary>
+    public static IServiceCollection AddShopMessaging(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddOptions<MessagingOptions>()
+            .Configure(options => options.ConnectionString =
+                configuration.GetConnectionString(MessagingOptions.ConnectionStringName) ?? string.Empty)
+            .Bind(configuration.GetSection(MessagingOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<MessagingOptions>, MessagingOptionsValidator>();
+
+        MessagingOptions messaging = configuration.GetSection(MessagingOptions.SectionName).Get<MessagingOptions>()
+            ?? new MessagingOptions();
+        messaging.ConnectionString = configuration.GetConnectionString(MessagingOptions.ConnectionStringName)
+            ?? string.Empty;
+
+        services.AddWolverine(options =>
+        {
+            options.UseRabbitMq(new Uri(messaging.BuildAmqpUri()))
+                .AutoProvision();
+
+            options.PersistMessagesWithPostgresql(messaging.ConnectionString, messaging.Schema);
+
+            // One node per environment locally: no leader election traffic against the dev broker.
+            options.Durability.Mode = DurabilityMode.Solo;
+        });
+
+        return services;
+    }
+}

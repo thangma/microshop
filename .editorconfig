@@ -44,6 +44,11 @@ dotnet_diagnostic.CA2007.severity = none
 dotnet_diagnostic.CA1848.severity = none
 dotnet_diagnostic.IDE0005.severity = warning
 
+# Test names are Method_Scenario_ExpectedResult by convention (CONVENTIONS section 10),
+# which is exactly what CA1707 forbids, so it is off for test sources only.
+[tests/**/*.cs]
+dotnet_diagnostic.CA1707.severity = none
+
 [*.{csproj,props,targets}]
 indent_size = 2
 
