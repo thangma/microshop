@@ -40,7 +40,7 @@ public sealed class MobileBffTests(MobileBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        JsonElement home = await fixture.ReadAsync(response);
+        JsonElement home = await BffFixture.ReadAsync(response);
 
         home.GetProperty("featured").GetArrayLength().ShouldBe(1);
 
@@ -70,7 +70,7 @@ public sealed class MobileBffTests(MobileBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        JsonElement page = await fixture.ReadAsync(response);
+        JsonElement page = await BffFixture.ReadAsync(response);
 
         page.GetProperty("product").GetProperty("name").GetString().ShouldBe("Arabica");
         page.GetProperty("recommendations").GetArrayLength().ShouldBe(0);
@@ -113,7 +113,7 @@ public sealed class MobileBffTests(MobileBffFixture fixture) : IAsyncLifetime
             "/bff/mobile/orders/0193f2a0-7b1c-7c3e-9a4e-1f2b3c4d5e01");
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await fixture.ReadAsync(response)).GetProperty("status").GetString().ShouldBe("Confirmed");
+        (await BffFixture.ReadAsync(response)).GetProperty("status").GetString().ShouldBe("Confirmed");
         fixture.Core.RequestsTo("/api/v1/orders")[^1].Path
             .ShouldBe("/api/v1/orders/0193f2a0-7b1c-7c3e-9a4e-1f2b3c4d5e01");
     }

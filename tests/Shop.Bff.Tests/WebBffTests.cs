@@ -48,7 +48,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        JsonElement home = await fixture.ReadAsync(response);
+        JsonElement home = await BffFixture.ReadAsync(response);
 
         home.GetProperty("featured").GetArrayLength().ShouldBe(2);
         home.GetProperty("featured")[0].GetProperty("productId").GetGuid()
@@ -73,7 +73,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        JsonElement page = await fixture.ReadAsync(response);
+        JsonElement page = await BffFixture.ReadAsync(response);
 
         page.GetProperty("product").GetProperty("name").GetString().ShouldBe("Arabica");
         page.GetProperty("recommendations").GetArrayLength().ShouldBe(1);
@@ -94,7 +94,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
         // The degradation of docs/CONTRACTS.md: a product page without neighbours, not an error.
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        JsonElement page = await fixture.ReadAsync(response);
+        JsonElement page = await BffFixture.ReadAsync(response);
 
         page.GetProperty("product").GetProperty("name").GetString().ShouldBe("Arabica");
         page.GetProperty("recommendations").GetArrayLength().ShouldBe(0);
@@ -115,7 +115,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
-        JsonElement problem = await fixture.ReadAsync(response);
+        JsonElement problem = await BffFixture.ReadAsync(response);
 
         problem.GetProperty("type").GetString().ShouldBe("https://shop.local/problems/product-not-found");
     }
@@ -132,7 +132,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
 
-        JsonElement problem = await fixture.ReadAsync(response);
+        JsonElement problem = await BffFixture.ReadAsync(response);
 
         problem.GetProperty("type").GetString().ShouldBe("https://shop.local/problems/downstream-unavailable");
     }
@@ -153,7 +153,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
         using HttpResponseMessage response = await fixture.SendAsync(HttpMethod.Get, "/bff/web/cart");
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await fixture.ReadAsync(response)).GetProperty("status").GetString().ShouldBe("Open");
+        (await BffFixture.ReadAsync(response)).GetProperty("status").GetString().ShouldBe("Open");
 
         RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart")[^1];
 
@@ -175,7 +175,7 @@ public sealed class WebBffTests(WebBffFixture fixture) : IAsyncLifetime
             idempotencyKey: "key-1");
 
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        (await fixture.ReadAsync(response)).GetProperty("orderId").GetGuid()
+        (await BffFixture.ReadAsync(response)).GetProperty("orderId").GetGuid()
             .ShouldBe(Guid.Parse("0193f2a0-7b1c-7c3e-9a4e-1f2b3c4d5e01"));
 
         RecordedRequest forwarded = fixture.Core.RequestsTo("/api/v1/cart/checkout")[^1];
