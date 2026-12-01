@@ -34,15 +34,18 @@ public sealed class Diagnosis(OrderFlowFixture fixture) : IAsyncLifetime
 
         using (await fixture.Client.SendAsync(Admin(
             HttpMethod.Put,
-            "/api/v1/cart/items",
-            $"{{\"customerId\":\"{customer}\",\"productId\":\"{productId}\",\"quantity\":2}}")))
+            $"/api/v1/cart/items/{productId}",
+            $"{{\"customerId\":\"{customer}\",\"quantity\":2}}")))
         {
         }
 
-        using HttpResponseMessage checkout = await fixture.Client.SendAsync(Admin(
-            HttpMethod.Post,
-            "/api/v1/orders/checkout",
-            $"{{\"customerId\":\"{customer}\"}}"));
+        using var checkoutRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/cart/checkout");
+        checkoutRequest.Headers.Add("X-Test-Roles", "customer");
+        checkoutRequest.Headers.Add("X-Test-Sub", customer);
+        checkoutRequest.Headers.Add("Idempotency-Key", "diag-" + Guid.NewGuid().ToString("N"));
+        checkoutRequest.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+
+        using HttpResponseMessage checkout = await fixture.Client.SendAsync(checkoutRequest);
 
         checkout.EnsureSuccessStatusCode();
 
