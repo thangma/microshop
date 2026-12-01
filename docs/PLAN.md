@@ -72,7 +72,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: contract tests pass.
 - [x] **P4.2 Catalog stock reservation.** Handlers for `ReserveStock` (all-or-nothing), `ReleaseStock`, `OrderConfirmed`; reservation table with unique `(order_id, product_id)`; admin stock endpoint.
   Verify: unit + integration tests including replay of each message.
-- [ ] **P4.3 Payment service.** `Shop.Services.Payment` with `AuthorizePayment`, `VoidPayment`, mock behavior endpoints, own schema and outbox. Dockerfile.
+- [x] **P4.3 Payment service.** `Shop.Services.Payment` with `AuthorizePayment`, `VoidPayment`, mock behavior endpoints, own schema and outbox. Dockerfile.
   Verify: integration tests for each mock mode.
 - [ ] **P4.4 Ordering and saga.** Order aggregate and saga exactly as ARCHITECTURE section 7 (states, 120 s payment timeout, 300 s saga timeout, void on late authorization). Order read endpoints. Make timeouts configurable so tests can use seconds.
   Verify: saga unit tests for every transition row; integration tests S1, S2, S3, S4, S6.
