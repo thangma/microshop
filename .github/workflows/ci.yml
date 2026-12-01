@@ -8,10 +8,12 @@
 
 name: ci
 
+# Every push is verified, on any branch: a branch can be verified without an open pull
+# request, which matters when several agents or people merge quickly.
 on:
   push:
-    branches: [main]
   pull_request:
+    types: [opened, reopened]
   workflow_dispatch:
 
 permissions:
