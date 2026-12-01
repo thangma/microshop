@@ -2,11 +2,12 @@ using Shop.Messages.Cart;
 using Shop.Messages.Catalog;
 using Shop.Messages.Ordering;
 using Shop.Messages.Payment;
-using Shop.Modules.Ordering.Data;
 using Shop.Modules.Ordering.Sagas;
 using Shouldly;
 using Wolverine;
 using Xunit;
+using IOrderStore = Shop.Modules.Ordering.Data.IOrderStore;
+using OrderStatus = Shop.Modules.Ordering.Data.OrderStatus;
 
 namespace Shop.Modules.Ordering.Tests;
 
