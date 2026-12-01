@@ -14,16 +14,22 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
     [Fact]
     public async Task WhatAHandledCheckoutLeavesBehind()
     {
-        using HttpResponseMessage created = await fixture.Client.PostAsJsonAsync("/api/v1/catalog/products", new
+        HttpRequestMessage create = new(HttpMethod.Post, "/api/v1/catalog/products")
         {
-            sku = $"SKU-{Guid.CreateVersion7():N}"[..16],
-            name = "Diag product",
-            description = "Diagnosis.",
-            category = "Coffee",
-            price = 1000m,
-            currency = "VND",
-            onHand = 8,
-        });
+            Content = JsonContent.Create(new
+            {
+                sku = $"SKU-{Guid.CreateVersion7():N}"[..16],
+                name = "Diag product",
+                description = "Diagnosis.",
+                category = "Coffee",
+                price = 1000m,
+                currency = "VND",
+                onHand = 8,
+            }),
+        };
+        create.Headers.Add("X-Test-Roles", "admin");
+
+        using HttpResponseMessage created = await fixture.Client.SendAsync(create);
         string body = await created.Content.ReadAsStringAsync();
 
         if (!created.IsSuccessStatusCode)
