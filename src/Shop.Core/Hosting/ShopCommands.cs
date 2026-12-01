@@ -8,7 +8,7 @@ namespace Shop.Core.Hosting;
 /// hand-building the services) is what makes <c>migrate</c> meaningful: option validation,
 /// Wolverine's outbox schema and every module registration are exercised exactly as at runtime.
 /// </summary>
-internal static class ShopCommands
+internal static partial class ShopCommands
 {
     private const string _loggerCategory = "shop-core";
 
@@ -38,10 +38,7 @@ internal static class ShopCommands
                     applied++;
                 }
 
-                logger.LogInformation(
-                    "migrate: {Modules} module(s) registered, {Applied} migration runner(s) applied",
-                    ShopModuleRegistry.All.Count,
-                    applied);
+                LogMigrateDone(logger, ShopModuleRegistry.All.Count, applied);
             }
             else
             {
@@ -52,7 +49,7 @@ internal static class ShopCommands
                     seeded++;
                 }
 
-                logger.LogInformation("seed: {Seeded} seeder(s) done", seeded);
+                LogSeedDone(logger, seeded);
             }
         }
         finally
@@ -62,4 +59,12 @@ internal static class ShopCommands
 
         return 0;
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "migrate: {Modules} module(s) registered, {Applied} migration runner(s) applied")]
+    private static partial void LogMigrateDone(ILogger logger, int modules, int applied);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "seed: {Seeded} seeder(s) done")]
+    private static partial void LogSeedDone(ILogger logger, int seeded);
 }
