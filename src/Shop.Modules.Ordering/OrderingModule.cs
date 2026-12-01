@@ -60,7 +60,7 @@ public sealed class OrderingModule : IShopModule
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        options.Discovery.IncludeAssembly(typeof(Order).Assembly);
+        options.Discovery.IncludeAssembly(typeof(Sagas.Order).Assembly);
 
         options.PublishToShopEvents<OrderConfirmed>();
         options.PublishToShopEvents<OrderCancelled>();
