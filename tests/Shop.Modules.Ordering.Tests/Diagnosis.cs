@@ -27,9 +27,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture) : IAsyncLifetime
 
         created.EnsureSuccessStatusCode();
 
-        Guid productId = (await created.Content.ReadFromJsonAsync<Dictionary<string, object>>())!["id"] is string id
-            ? Guid.Parse(id)
-            : Guid.Empty;
+        Guid productId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
 
         var customer = "diag-" + Guid.NewGuid().ToString("N")[..8];
 
@@ -52,9 +50,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture) : IAsyncLifetime
 
         checkout.EnsureSuccessStatusCode();
 
-        var orderId = Guid.Parse((await checkout.Content.ReadFromJsonAsync<Dictionary<string, object>>())!["orderId"] is string raw
-            ? raw
-            : Guid.Empty.ToString());
+        Guid orderId = (await checkout.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("orderId").GetGuid();
 
         await Task.Delay(6000);
 
