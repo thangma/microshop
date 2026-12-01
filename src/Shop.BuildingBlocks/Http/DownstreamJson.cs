@@ -38,7 +38,7 @@ public static class DownstreamJson
     /// <param name="element">The JSON object.</param>
     /// <param name="name">Property name.</param>
     /// <returns>The value or <c>null</c>.</returns>
-    public static string? String(this JsonElement element, string name) =>
+    public static string? AsString(this JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object
         && element.TryGetProperty(name, out JsonElement value)
         && value.ValueKind == JsonValueKind.String
@@ -49,7 +49,7 @@ public static class DownstreamJson
     /// <param name="element">The JSON object.</param>
     /// <param name="name">Property name.</param>
     /// <returns>The value or <c>0</c>.</returns>
-    public static decimal Decimal(this JsonElement element, string name) =>
+    public static decimal AsDecimal(this JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object
         && element.TryGetProperty(name, out JsonElement value)
         && value.ValueKind == JsonValueKind.Number
@@ -60,7 +60,7 @@ public static class DownstreamJson
     /// <param name="element">The JSON object.</param>
     /// <param name="name">Property name.</param>
     /// <returns>The value or <see cref="Guid.Empty"/>.</returns>
-    public static Guid Guid(this JsonElement element, string name) =>
+    public static Guid AsGuid(this JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object
         && element.TryGetProperty(name, out JsonElement value)
         && value.ValueKind == JsonValueKind.String
@@ -72,7 +72,7 @@ public static class DownstreamJson
     /// <param name="element">The JSON object.</param>
     /// <param name="name">Property name.</param>
     /// <returns>The items of the array.</returns>
-    public static IEnumerable<JsonElement> Array(this JsonElement element, string name) =>
+    public static IEnumerable<JsonElement> AsArray(this JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object
         && element.TryGetProperty(name, out JsonElement value)
         && value.ValueKind == JsonValueKind.Array

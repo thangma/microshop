@@ -97,12 +97,16 @@ public static class DownstreamForwarding
     /// <summary>The <c>503</c> problem detail of an unreachable downstream (RFC 9457).</summary>
     /// <param name="exception">Why the downstream is unavailable.</param>
     /// <returns>An <c>IResult</c> that writes the problem detail.</returns>
-    public static IResult Unavailable(DownstreamUnavailableException exception) =>
-        Results.Problem(
+    public static IResult Unavailable(DownstreamUnavailableException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return Results.Problem(
             title: "Downstream unavailable",
             detail: exception.Message,
             statusCode: (int)HttpStatusCode.ServiceUnavailable,
             type: "https://shop.local/problems/downstream-unavailable");
+    }
 }
 
 /// <summary>

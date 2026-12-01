@@ -108,7 +108,7 @@ public static class MobileBffEndpoints
 
             using (body)
             {
-                return Results.Ok(new MobileHome([.. body.RootElement.Array("items").Select(Trim)]));
+                return Results.Ok(new MobileHome([.. body.RootElement.AsArray("items").Select(Trim)]));
             }
         }
         catch (DownstreamUnavailableException exception)
@@ -169,7 +169,7 @@ public static class MobileBffEndpoints
             {
                 using (reco)
                 {
-                    recommendations = [.. reco.RootElement.Array("items").Select(Trim)];
+                    recommendations = [.. reco.RootElement.AsArray("items").Select(Trim)];
                 }
             }
         }
@@ -182,10 +182,10 @@ public static class MobileBffEndpoints
     }
 
     private static MobileProduct Trim(JsonElement product) => new(
-        product.Guid("productId") == Guid.Empty ? product.Guid("id") : product.Guid("productId"),
-        product.String("name") ?? string.Empty,
-        product.Decimal("price"),
-        product.String("currency") ?? "VND");
+        product.AsGuid("productId") == Guid.Empty ? product.AsGuid("id") : product.AsGuid("productId"),
+        product.AsString("name") ?? string.Empty,
+        product.AsDecimal("price"),
+        product.AsString("currency") ?? "VND");
 
     private static IResult DownstreamFailure(HttpStatusCode status) => status == HttpStatusCode.NotFound
         ? Results.Problem(

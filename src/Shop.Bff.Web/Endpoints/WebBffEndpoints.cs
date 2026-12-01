@@ -140,7 +140,7 @@ public static class WebBffEndpoints
 
             using (body)
             {
-                List<WebProductSummary> products = [.. body.RootElement.Array("items").Select(Summarize)];
+                List<WebProductSummary> products = [.. body.RootElement.AsArray("items").Select(Summarize)];
 
                 return Results.Ok(new WebHome(
                     products,
@@ -206,7 +206,7 @@ public static class WebBffEndpoints
             {
                 using (reco)
                 {
-                    recommendations = [.. reco.RootElement.Array("items").Select(Summarize)];
+                    recommendations = [.. reco.RootElement.AsArray("items").Select(Summarize)];
                 }
             }
             else if (status != HttpStatusCode.NotFound)
@@ -224,12 +224,12 @@ public static class WebBffEndpoints
     }
 
     private static WebProductSummary Summarize(JsonElement product) => new(
-        product.Guid("productId") == Guid.Empty ? product.Guid("id") : product.Guid("productId"),
-        product.String("sku") ?? string.Empty,
-        product.String("name") ?? string.Empty,
-        product.String("category") ?? string.Empty,
-        product.Decimal("price"),
-        product.String("currency") ?? "VND");
+        product.AsGuid("productId") == Guid.Empty ? product.AsGuid("id") : product.AsGuid("productId"),
+        product.AsString("sku") ?? string.Empty,
+        product.AsString("name") ?? string.Empty,
+        product.AsString("category") ?? string.Empty,
+        product.AsDecimal("price"),
+        product.AsString("currency") ?? "VND");
 
     private static IResult DownstreamStatus(HttpStatusCode status) => status == HttpStatusCode.NotFound
         ? Results.Problem(
