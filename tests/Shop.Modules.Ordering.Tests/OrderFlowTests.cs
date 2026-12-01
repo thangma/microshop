@@ -173,11 +173,9 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
             onHand,
         }));
 
-        string body = await response.Content.ReadAsStringAsync();
+        await EnsureAsync(response, HttpStatusCode.Created, $"POST {_productsPath}");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Created, body);
-
-        return JsonDocument.Parse(body).RootElement.GetProperty("id").GetGuid();
+        return (await ReadJsonAsync(response)).GetProperty("id").GetGuid();
     }
 
     private async Task AddItemAsync(string customer, Guid productId, int quantity)
@@ -185,7 +183,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         using HttpResponseMessage response = await fixture.Client.SendAsync(
             As(customer, HttpMethod.Put, $"{_cartPath}/items/{productId}", new { quantity }));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        await EnsureAsync(response, HttpStatusCode.OK, $"PUT {_cartPath}/items/{productId}");
     }
 
     private async Task<Guid> CheckoutAsync(string customer)
@@ -195,18 +193,16 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
 
         using HttpResponseMessage response = await fixture.Client.SendAsync(request);
 
-        string body = await response.Content.ReadAsStringAsync();
+        await EnsureAsync(response, HttpStatusCode.Accepted, $"POST {_cartPath}/checkout");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Accepted, body);
-
-        return JsonDocument.Parse(body).RootElement.GetProperty("orderId").GetGuid();
+        return (await ReadJsonAsync(response)).GetProperty("orderId").GetGuid();
     }
 
     private async Task<JsonElement> CartAsync(string customer)
     {
         using HttpResponseMessage response = await fixture.Client.SendAsync(As(customer, HttpMethod.Get, _cartPath));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await EnsureAsync(response, HttpStatusCode.OK, $"GET {_cartPath} as {customer}");
 
         return await ReadJsonAsync(response);
     }
@@ -215,7 +211,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
     {
         using HttpResponseMessage response = await fixture.Client.GetAsync($"{_productsPath}/{productId}");
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await EnsureAsync(response, HttpStatusCode.OK, $"GET {_productsPath}/{productId}");
 
         return (await ReadJsonAsync(response)).GetProperty("onHand").GetInt32();
     }
@@ -224,7 +220,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
     {
         using HttpResponseMessage response = await fixture.Client.SendAsync(As(customer, HttpMethod.Get, _ordersPath));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await EnsureAsync(response, HttpStatusCode.OK, $"GET {_ordersPath} as {customer}");
 
         return await ReadJsonAsync(response);
     }
@@ -274,7 +270,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         using HttpResponseMessage response = await fixture.Client.SendAsync(
             Admin(HttpMethod.Put, _behaviorPath, new { mode, failRate, delayMs }));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        await EnsureAsync(response, HttpStatusCode.OK, $"PUT {_behaviorPath}");
     }
 
     private static HttpRequestMessage As(string customer, HttpMethod method, string path, object? body = null)
@@ -304,6 +300,24 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         request.Headers.Add("X-Test-Roles", "admin");
 
         return request;
+    }
+
+    /// <summary>
+    /// Asserts the status of a call and, when it is wrong, reports the call, the code and the body on
+    /// one line: a CI log keeps only the first line of a failure, so that line has to be the whole
+    /// diagnosis.
+    /// </summary>
+    private static async Task EnsureAsync(HttpResponseMessage response, HttpStatusCode expected, string what)
+    {
+        if (response.StatusCode == expected)
+        {
+            return;
+        }
+
+        string body = await response.Content.ReadAsStringAsync();
+
+        throw new InvalidOperationException(
+            $"{what} answered {(int)response.StatusCode} instead of {(int)expected}: {body}");
     }
 
     private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
