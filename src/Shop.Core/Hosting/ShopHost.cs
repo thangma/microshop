@@ -1,5 +1,6 @@
 using Shop.BuildingBlocks.Auth;
 using Shop.BuildingBlocks.Health;
+using Shop.BuildingBlocks.Hosting;
 using Shop.BuildingBlocks.Http;
 using Shop.BuildingBlocks.Messaging;
 using Shop.BuildingBlocks.Modules;
@@ -14,7 +15,7 @@ namespace Shop.Core.Hosting;
 /// </summary>
 internal static class ShopHost
 {
-    private const string EphemeralUrl = "http://127.0.0.1:0";
+    private const string _ephemeralUrl = "http://127.0.0.1:0";
 
     /// <summary>Builds the application without starting it.</summary>
     /// <param name="invocation">Parsed command line.</param>
@@ -28,7 +29,7 @@ internal static class ShopHost
         if (invocation.Command != ShopCommand.Run)
         {
             // A command must not fail because the development server already holds port 5100.
-            builder.WebHost.UseUrls(EphemeralUrl);
+            builder.WebHost.UseUrls(_ephemeralUrl);
         }
 
         builder.Services

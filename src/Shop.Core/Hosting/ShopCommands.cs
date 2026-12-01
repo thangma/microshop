@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using Shop.BuildingBlocks.Hosting;
 using Shop.BuildingBlocks.Modules;
 
@@ -11,7 +10,7 @@ namespace Shop.Core.Hosting;
 /// </summary>
 internal static class ShopCommands
 {
-    private const string LoggerCategory = "shop-core";
+    private const string _loggerCategory = "shop-core";
 
     /// <summary>Executes <paramref name="command"/> and returns the process exit code.</summary>
     /// <param name="app">The built application.</param>
@@ -22,7 +21,7 @@ internal static class ShopCommands
         ArgumentNullException.ThrowIfNull(app);
 
         using CancellationTokenSource shutdown = new();
-        ILogger logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(LoggerCategory);
+        ILogger logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(_loggerCategory);
 
         await app.StartAsync(shutdown.Token);
 
