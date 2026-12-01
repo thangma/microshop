@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shop.Messages.Cart;
 using Shop.Modules.Ordering.Data;
@@ -39,7 +40,7 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
             invoked = $"threw {ex.GetType().Name}: {ex.Message}";
         }
 
-        using (IServiceScope scope = fixture.Services.CreateScope())
+        using (AsyncServiceScope scope = fixture.Services.CreateAsyncScope())
         {
             OrderingDbContext db = scope.ServiceProvider.GetRequiredService<OrderingDbContext>();
             int orders = await db.Orders.CountAsync();
