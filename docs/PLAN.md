@@ -12,7 +12,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: `dotnet build Shop.sln -warnaserror`
 - [x] **P0.2 BuildingBlocks.** `AddShopTelemetry`, `AddShopAuth` (JWT bearer with separate metadata address and valid issuer, role policies `admin` and `customer`), `AddShopMessaging` (Wolverine + RabbitMQ + PostgreSQL outbox/inbox, options validated on start), `AddShopProblemDetails`, `MapShopHealth`. Unit tests for options binding and validation failures.
   Verify: `dotnet test --filter "Category=Unit"`
-- [ ] **P0.3 Architecture tests.** `tests/Shop.ArchitectureTests` implementing every rule in CONVENTIONS section 4, including the banned-package rule. Prove a forbidden reference fails the test (document how in a code comment, do not commit the violation).
+- [x] **P0.3 Architecture tests.** `tests/Shop.ArchitectureTests` implementing every rule in CONVENTIONS section 4, including the banned-package rule. Prove a forbidden reference fails the test (document how in a code comment, do not commit the violation).
   Verify: `dotnet test tests/Shop.ArchitectureTests`
 - [ ] **P0.4 Verification scripts.** `scripts/verify.sh`, `scripts/get-token.sh`, `scripts/smoke.sh` (stub that prints "not implemented before phase 5" and exits 0 until P5), following TESTING.md sections 1 to 3, including `verify-status.json` and Gate A item 7 wired to P0.5.
   Verify: `./scripts/verify.sh --gate A --phase 0` exits 0 and writes `verify-status.json`
