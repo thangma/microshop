@@ -37,9 +37,14 @@ public sealed class OrderFlowFixture : IAsyncLifetime
 
     private WebApplication? _app;
 
+    private readonly HostLog _hostLog = new();
+
     public HttpClient Client { get; private set; } = null!;
 
     public IMessageBus Bus { get; private set; } = null!;
+
+    /// <summary>What the host logged at warning or worse, for a failing assertion to quote.</summary>
+    public string RecentErrors => _hostLog.Tail(8);
 
     internal IServiceProvider Services => _app!.Services;
 
@@ -62,6 +67,7 @@ public sealed class OrderFlowFixture : IAsyncLifetime
         builder.WebHost.UseTestServer();
         builder.Environment.EnvironmentName = Environments.Development;
         builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(_hostLog);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:Catalog"] = _postgres.GetConnectionString(),
