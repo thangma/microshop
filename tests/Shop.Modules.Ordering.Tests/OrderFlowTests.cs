@@ -46,8 +46,9 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         order.GetProperty("lines").GetArrayLength().ShouldBe(1);
         order.GetProperty("lines")[0].GetProperty("quantity").GetInt32().ShouldBe(2);
 
-        (await OnHandAsync(productId)).ShouldBe(8);
-        (await CartAsync(customer)).GetProperty("items").GetArrayLength().ShouldBe(0);
+        (await WaitForOnHandAsync(productId, 8)).GetProperty("onHand").GetInt32().ShouldBe(8);
+        (await WaitForCartAsync(customer, candidate => candidate.GetProperty("items").GetArrayLength() == 0))
+            .GetProperty("items").GetArrayLength().ShouldBe(0);
     }
 
     [Fact]
@@ -65,9 +66,10 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
             candidate.GetProperty("status").GetString() == "Cancelled");
 
         order.GetProperty("cancelReason").GetString().ShouldBe("PaymentFailed");
-        (await OnHandAsync(productId)).ShouldBe(5);
+        (await WaitForOnHandAsync(productId, 5)).GetProperty("onHand").GetInt32().ShouldBe(5);
 
-        JsonElement cart = await CartAsync(customer);
+        JsonElement cart = await WaitForCartAsync(customer, candidate =>
+            candidate.GetProperty("status").GetString() == "Open");
 
         cart.GetProperty("status").GetString().ShouldBe("Open");
         cart.GetProperty("items")[0].GetProperty("quantity").GetInt32().ShouldBe(1);
@@ -89,7 +91,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
             candidate.GetProperty("status").GetString() == "Cancelled");
 
         order.GetProperty("cancelReason").GetString().ShouldBe("PaymentTimeout");
-        (await OnHandAsync(productId)).ShouldBe(4);
+        (await WaitForOnHandAsync(productId, 4)).GetProperty("onHand").GetInt32().ShouldBe(4);
 
         // The authorization that was in flight arrives after the release: it must be voided, not
         // confirmed, and the customer keeps the 4 units free for another order.
@@ -125,7 +127,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
             candidate.GetProperty("status").GetString() == "Cancelled");
 
         order.GetProperty("cancelReason").GetString().ShouldBe("OutOfStock");
-        (await OnHandAsync(productId)).ShouldBe(1);
+        (await WaitForOnHandAsync(productId, 1)).GetProperty("onHand").GetInt32().ShouldBe(1);
     }
 
     [Fact]
@@ -157,7 +159,7 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         JsonElement page = await OrdersAsync(customer);
 
         page.GetProperty("total").GetInt32().ShouldBe(1);
-        (await OnHandAsync(productId)).ShouldBe(5);
+        (await WaitForOnHandAsync(productId, 5)).GetProperty("onHand").GetInt32().ShouldBe(5);
     }
 
     private async Task<Guid> CreateProductAsync(int onHand, decimal price)
@@ -198,24 +200,6 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
         return (await ReadJsonAsync(response)).GetProperty("orderId").GetGuid();
     }
 
-    private async Task<JsonElement> CartAsync(string customer)
-    {
-        using HttpResponseMessage response = await fixture.Client.SendAsync(As(customer, HttpMethod.Get, _cartPath));
-
-        await EnsureAsync(response, HttpStatusCode.OK, $"GET {_cartPath} as {customer}");
-
-        return await ReadJsonAsync(response);
-    }
-
-    private async Task<int> OnHandAsync(Guid productId)
-    {
-        using HttpResponseMessage response = await fixture.Client.GetAsync($"{_productsPath}/{productId}");
-
-        await EnsureAsync(response, HttpStatusCode.OK, $"GET {_productsPath}/{productId}");
-
-        return (await ReadJsonAsync(response)).GetProperty("onHand").GetInt32();
-    }
-
     private async Task<JsonElement> OrdersAsync(string customer)
     {
         using HttpResponseMessage response = await fixture.Client.SendAsync(As(customer, HttpMethod.Get, _ordersPath));
@@ -224,6 +208,12 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
 
         return await ReadJsonAsync(response);
     }
+
+    private Task<JsonElement> WaitForCartAsync(string customer, Func<JsonElement, bool> done) =>
+        WaitForAsync(_cartPath, done, orderId: null, customer);
+
+    private Task<JsonElement> WaitForOnHandAsync(Guid productId, int expected) =>
+        WaitForAsync($"{_productsPath}/{productId}", candidate => candidate.GetProperty("onHand").GetInt32() == expected);
 
     private Task<JsonElement> WaitForOrderAsync(string customer, Guid orderId, Func<JsonElement, bool> done) =>
         WaitForAsync(

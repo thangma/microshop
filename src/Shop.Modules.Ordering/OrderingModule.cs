@@ -65,6 +65,15 @@ public sealed class OrderingModule : IShopModule
         options.PublishToShopEvents<OrderConfirmed>();
         options.PublishToShopEvents<OrderCancelled>();
 
+        // The two timers of the saga never leave this process, so they are routed to the local queue:
+        // a message with no route is scheduled and then dropped, which is a silent way to lose the
+        // deadline an order is waiting on.
+        options.Publish(publishing =>
+        {
+            publishing.Message<OrderSagaTimeout>().Locally();
+            publishing.Message<OrderPaymentTimeout>().Locally();
+        });
+
         // Everything that moves an order forward: the checkout, the stock answers, the payment answers
         // and the releases. Exactly the keys this module handles - the two order outcomes it publishes
         // are not bound back, because the saga already wrote the status when it published them.
