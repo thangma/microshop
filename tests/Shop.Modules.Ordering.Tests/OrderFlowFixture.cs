@@ -65,13 +65,50 @@ public sealed class OrderFlowFixture : IAsyncLifetime
 
     internal IServiceProvider Services => _app!.Services;
 
-    /// <summary>Stops the broker, so the outbox has nowhere to deliver to (S7).</summary>
+    /// <summary>
+    /// Stops the broker and waits until it really answers nothing, so a checkout that follows is a
+    /// checkout with nowhere to deliver to rather than a race against a connection that is still open.
+    /// </summary>
     /// <returns>A task.</returns>
-    public Task StopBrokerAsync() => _rabbitmq!.StopAsync();
+    public async Task StopBrokerAsync()
+    {
+        await _rabbitmq!.StopAsync();
 
-    /// <summary>Starts the broker again with the same ports, so the outbox can drain.</summary>
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            if (!await _rabbit!.IsReachableAsync())
+            {
+                return;
+            }
+
+            await Task.Delay(500);
+        }
+
+        throw new InvalidOperationException("The broker still answered 10 s after it was stopped (S7).");
+    }
+
+    /// <summary>
+    /// Starts the broker again with the same ports and waits for the management API to answer, so a
+    /// test that took the broker away fails at the restart - not thirty seconds later at a wait that
+    /// cannot tell "the broker is still down" from "the outbox never drained".
+    /// </summary>
     /// <returns>A task.</returns>
-    public Task StartBrokerAsync() => _rabbitmq!.StartAsync();
+    public async Task StartBrokerAsync()
+    {
+        await _rabbitmq!.StartAsync();
+
+        for (int attempt = 0; attempt < 120; attempt++)
+        {
+            if (await _rabbit!.IsReachableAsync())
+            {
+                return;
+            }
+
+            await Task.Delay(500);
+        }
+
+        throw new InvalidOperationException("The broker did not answer again within 60 s of a restart (S7).");
+    }
 
     public async Task InitializeAsync()
     {

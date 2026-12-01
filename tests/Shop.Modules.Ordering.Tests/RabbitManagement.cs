@@ -55,21 +55,50 @@ internal sealed class RabbitManagement(HttpClient http)
 
     /// <summary>
     /// What the broker holds right now, one line per queue. A flow that stalls in CI needs this: an
-    /// unroutable message and a queue nobody consumes look the same from the HTTP side.
+    /// unroutable message and a queue nobody consumes look the same from the HTTP side. A broker that
+    /// is down is reported as down - the message of a failed assertion must never be replaced by the
+    /// exception of the diagnosis it was trying to collect (S7 takes the broker away on purpose).
     /// </summary>
     internal async Task<string> DescribeQueuesAsync()
     {
-        using HttpResponseMessage response = await http.GetAsync($"/api/queues/{_vhost}");
+        try
+        {
+            using HttpResponseMessage response = await http.GetAsync($"/api/queues/{_vhost}");
 
-        response.EnsureSuccessStatusCode();
+            response.EnsureSuccessStatusCode();
 
-        List<RabbitQueueState>? queues = await response.Content.ReadFromJsonAsync<List<RabbitQueueState>>();
+            List<RabbitQueueState>? queues = await response.Content.ReadFromJsonAsync<List<RabbitQueueState>>();
 
-        return string.Join(
-            "; ",
-            (queues ?? [])
-                .OrderBy(queue => queue.Name)
-                .Select(queue => $"{queue.Name}: {queue.Consumers} consumer(s), {queue.Messages} message(s), {queue.MessagesReady} ready"));
+            return string.Join(
+                "; ",
+                (queues ?? [])
+                    .OrderBy(queue => queue.Name)
+                    .Select(queue => $"{queue.Name}: {queue.Consumers} consumer(s), {queue.Messages} message(s), {queue.MessagesReady} ready"));
+        }
+#pragma warning disable CA1031 // A diagnosis reports the outage instead of failing the assertion that asked for it.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            return $"(broker unavailable: {ex.Message})";
+        }
+    }
+
+    /// <summary>Whether the management API answers again, used to wait out a broker restart (S7).</summary>
+    /// <returns><c>true</c> when the broker is serving again.</returns>
+    internal async Task<bool> IsReachableAsync()
+    {
+        try
+        {
+            using HttpResponseMessage response = await http.GetAsync("/api/overview");
+
+            return response.IsSuccessStatusCode;
+        }
+#pragma warning disable CA1031 // Same reason as above: the answer is "not yet", not a failure.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return false;
+        }
     }
 }
 
