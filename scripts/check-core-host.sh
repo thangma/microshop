@@ -125,7 +125,14 @@ cleanup
 host_pid=""
 
 if [[ $failures -ne 0 ]]; then
-    printf '%d core host check(s) failed\n' "$failures" >&2
+    # The exception header is at the top of the log, the useful tail is at the bottom: print both
+    # so the annotation published by infra.yml carries the reason without the action logs.
+    for excerpt in "$migrate_log" "$host_log" "$ARTIFACTS/core-publish.log"; do
+        [[ -s "$excerpt" ]] || continue
+        printf '\n---- %s (first 12 lines)\n' "${excerpt#"$ROOT/"}"
+        head -n 12 "$excerpt" | cut -c1-400 | sed 's/^/   | /'
+    done
+    printf '\n%d core host check(s) failed\n' "$failures" >&2
     exit 1
 fi
 

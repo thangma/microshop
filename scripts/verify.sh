@@ -206,8 +206,10 @@ if [[ $RUN_A -eq 1 ]]; then
         skip_step A "A5 compose config" "deploy/docker-compose.yml does not exist yet (Phase 1)"
     elif ! have_docker; then
         A_SKIPS+=("A5 compose config: docker with the compose plugin is not installed")
+        STEPS+=("A|a-compose|skip|A5 compose config: docker with the compose plugin is not installed")
         printf '\n== [gate A] A5 compose config\n   FAIL  docker with the compose plugin is not installed\n'
         A_FAILS+=("A5 compose config (docker missing)")
+        STEPS+=("A|a-compose|fail|A5 compose config (docker missing)")
     else
         run_step A a-compose "A5 compose config for every profile combination" -- gate_a_compose_config
     fi
@@ -308,6 +310,7 @@ elif [[ ! -f "$COMPOSE_FILE" ]]; then
 elif ! have_docker; then
     printf '\n### Gate B - runtime\n'
     B_FAILS+=("B1 runtime: docker with the compose plugin is not installed")
+    STEPS+=("B|b-up|fail|B1 runtime: docker with the compose plugin is not installed")
     printf '   FAIL  docker with the compose plugin is not installed\n'
 else
     printf '\n### Gate B - runtime (phase %s)\n' "$PHASE"
@@ -339,6 +342,7 @@ else
 
     if [[ "$PHASE" -ge 7 ]]; then
         B_FAILS+=("B9 Tempo trace check is not implemented yet (Phase 7)")
+        STEPS+=("B||fail|B9 Tempo trace check is not implemented yet (Phase 7)")
         printf '\n== [gate B] B9 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
     fi
 fi
