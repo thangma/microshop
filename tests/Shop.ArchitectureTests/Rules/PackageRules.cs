@@ -8,7 +8,7 @@ namespace Shop.ArchitectureTests.Rules;
 /// </summary>
 public static class PackageRules
 {
-    private const string CentralPackagesFile = "Directory.Packages.props";
+    private const string _centralPackagesFile = "Directory.Packages.props";
 
     private static readonly string[] _bannedPrefixes = ["MassTransit", "MediatR", "AutoMapper"];
 
@@ -51,7 +51,7 @@ public static class PackageRules
 
         return
         [
-            .. FindBannedPackages(centralPackages).Select(violation => $"{CentralPackagesFile}: {violation}"),
+            .. FindBannedPackages(centralPackages).Select(violation => $"{_centralPackagesFile}: {violation}"),
         ];
     }
 
