@@ -26,10 +26,18 @@ public sealed class OrderSagaTests
         SagaTimeoutSeconds = 300,
     };
 
+    /// <summary>Starts a saga the way Wolverine does: a fresh instance, then its Start method.</summary>
+    private static (Order Saga, OutgoingMessages Sent) Started(CheckoutRequested checkout)
+    {
+        var saga = new Order();
+
+        return (saga, saga.Start(checkout, _options));
+    }
+
     [Fact]
     public void Start_ReservesTheStockAndArmsTheSagaTimeout()
     {
-        (Order saga, OutgoingMessages sent) = Order.Start(Checkout(2), _options);
+        (Order saga, OutgoingMessages sent) = Started(Checkout(2));
 
         saga.Id.ShouldBe(_orderId);
         saga.State.ShouldBe(OrderSagaState.AwaitingStock);
@@ -43,7 +51,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void StockReserved_ChargesTheCustomerAndArmsThePaymentTimeout()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
 
         OutgoingMessages sent = saga.Handle(new StockReserved(_orderId), _options);
 
@@ -61,7 +69,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void StockReservationFailed_CancelsTheOrderOutOfStock()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
 
         OutgoingMessages sent = saga.Handle(new StockReservationFailed(_orderId, "OutOfStock", [_productId]));
 
@@ -78,7 +86,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void PaymentAuthorized_ConfirmsTheOrderWithItsLines()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
         saga.Handle(new StockReserved(_orderId), _options);
 
         OutgoingMessages sent = saga.Handle(new PaymentAuthorized(_orderId, Guid.CreateVersion7(), 200000m));
@@ -96,7 +104,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void PaymentFailed_ReleasesTheStockAndWaits()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
         saga.Handle(new StockReserved(_orderId), _options);
 
         OutgoingMessages sent = saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
@@ -110,7 +118,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void PaymentTimeout_ReleasesTheStockWithItsOwnReason()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
         saga.Handle(new StockReserved(_orderId), _options);
 
         OutgoingMessages sent = saga.Handle(new OrderPaymentTimeout(_orderId, TimeSpan.FromSeconds(120)));
@@ -123,7 +131,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void SagaTimeout_ReleasesTheStockEvenBeforeThePaymentWasAsked()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
 
         OutgoingMessages sent = saga.Handle(new OrderSagaTimeout(_orderId, TimeSpan.FromSeconds(300)));
 
@@ -135,7 +143,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void StockReleased_CancelsTheOrderWithTheReasonItWasReleasedFor()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
         saga.Handle(new StockReserved(_orderId), _options);
         saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
 
@@ -149,7 +157,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void LatePaymentAuthorized_IsVoidedInsteadOfConfirming()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
         saga.Handle(new StockReserved(_orderId), _options);
         saga.Handle(new PaymentFailed(_orderId, "MockDeclined"));
 
@@ -165,7 +173,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void DuplicateMessages_ChangeNothing()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
 
         saga.Handle(new StockReserved(_orderId), _options);
 
@@ -181,7 +189,7 @@ public sealed class OrderSagaTests
     [Fact]
     public void DuplicateCheckout_DoesNothing()
     {
-        (Order saga, _) = Order.Start(Checkout(2), _options);
+        (Order saga, _) = Started(Checkout(2));
 
         saga.Handle(Checkout(2));
 

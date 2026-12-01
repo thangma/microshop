@@ -46,32 +46,33 @@ public sealed class Order : Saga
 
     internal string Currency { get; set; } = "VND";
 
-    /// <summary>Starts the saga: ask for the stock and arm the overall timeout.</summary>
+    /// <summary>
+    /// Starts the saga: take the identity from the checkout, ask for the stock and arm the overall
+    /// timeout. This mutates the instance Wolverine created for the missing saga, so the id it inserts
+    /// is the order id and the two messages below commit with that row.
+    /// </summary>
     /// <param name="message">The checkout that starts an order.</param>
     /// <param name="options">Timeouts.</param>
-    /// <returns>The new saga and what to send next.</returns>
-    public static (Order, OutgoingMessages) Start(
+    /// <returns>What to send next.</returns>
+    public OutgoingMessages Start(
         [SagaIdentityFrom(nameof(CheckoutRequested.OrderId))] CheckoutRequested message,
         OrderingOptions options)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(options);
 
-        var saga = new Order
-        {
-            Id = message.OrderId,
-            State = OrderSagaState.AwaitingStock,
-            CustomerId = message.CustomerId,
-            Lines = [.. message.Lines.Select(line => new OrderedLine(line.ProductId, line.Quantity))],
-            Total = message.Total,
-            Currency = message.Currency,
-        };
+        Id = message.OrderId;
+        State = OrderSagaState.AwaitingStock;
+        CustomerId = message.CustomerId;
+        Lines = [.. message.Lines.Select(line => new OrderedLine(line.ProductId, line.Quantity))];
+        Total = message.Total;
+        Currency = message.Currency;
 
-        return (saga,
+        return
         [
             new ReserveStock(message.OrderId, [.. message.Lines.Select(line => new StockLine(line.ProductId, line.Quantity))]),
             new OrderSagaTimeout(message.OrderId, options.SagaTimeout),
-        ]);
+        ];
     }
 
     /// <summary>
