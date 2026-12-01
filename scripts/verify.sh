@@ -249,21 +249,24 @@ gate_b_health() {
     done < <(health_endpoints_for_phase "$PHASE")
 }
 
-load_dev_env() {
-    # Dev credentials live in deploy/.env, never in the repo (AGENTS.md, CONVENTIONS section 8).
+dev_env_value() { # dev_env_value <KEY>: the environment wins, then deploy/.env
+    local key=$1 value=${!1:-}
+    if [[ -n "$value" ]]; then
+        printf '%s' "$value"
+        return 0
+    fi
     if [[ -f "$ROOT/deploy/.env" ]]; then
-        set -a
-        # shellcheck disable=SC1091 # developer-owned file, not part of the checkout
-        . "$ROOT/deploy/.env"
-        set +a
+        # deploy/.env is read, never sourced: values contain ';' and would run as commands.
+        sed -n "s/^${key}=//p" "$ROOT/deploy/.env" | tail -1
     fi
 }
 
 gate_b_no_dead_letters() {
-    load_dev_env
-
-    local user="${RABBIT_USER:-${RABBITMQ_DEFAULT_USER:-}}"
-    local secret="${RABBIT_PASSWORD:-${RABBITMQ_DEFAULT_PASS:-}}"
+    local user secret
+    user=$(dev_env_value RABBIT_USER)
+    [[ -n "$user" ]] || user=$(dev_env_value RABBITMQ_DEFAULT_USER)
+    secret=$(dev_env_value RABBIT_PASSWORD)
+    [[ -n "$secret" ]] || secret=$(dev_env_value RABBITMQ_DEFAULT_PASS)
 
     if [[ -z "$user" || -z "$secret" ]]; then
         printf 'broker credentials missing: set RABBIT_USER and RABBIT_PASSWORD, or create deploy/.env from deploy/.env.example\n'
@@ -306,17 +309,18 @@ else
     printf '\n### Gate B - runtime (phase %s)\n' "$PHASE"
     run_step B b-up "B1 compose up --wait for the profiles of phase $PHASE" -- gate_b_up
     run_step B b-health "B2 /health/ready on every app of phase $PHASE" -- gate_b_health
+    run_step B b-db "B3 database boundaries (scenario S10)" -- ./scripts/check-db-boundaries.sh
     run_step B b-deadletters "B4 no dead-letter queue left over" -- gate_b_no_dead_letters
 
     if [[ "$PHASE" -ge 5 ]]; then
-        run_step B b-smoke "B3 end-to-end smoke" -- ./scripts/smoke.sh
+        run_step B b-smoke "B5 end-to-end smoke" -- ./scripts/smoke.sh
     else
-        skip_step B "B3 end-to-end smoke" "smoke starts in Phase 5"
+        skip_step B "B5 end-to-end smoke" "smoke starts in Phase 5"
     fi
 
     if [[ "$PHASE" -ge 7 ]]; then
-        B_FAILS+=("B5 Tempo trace check is not implemented yet (Phase 7)")
-        printf '\n== [gate B] B5 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
+        B_FAILS+=("B6 Tempo trace check is not implemented yet (Phase 7)")
+        printf '\n== [gate B] B6 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
     fi
 fi
 
