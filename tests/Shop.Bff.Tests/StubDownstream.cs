@@ -8,7 +8,7 @@ namespace Shop.Bff.Tests;
 /// One downstream, scripted. The BFFs are tested against this instead of real services: the point of
 /// P5.1 is what the BFF does with an answer, an error and a silence, not what Core computes.
 /// </summary>
-internal sealed class StubDownstream : HttpMessageHandler
+public sealed class StubDownstream : HttpMessageHandler
 {
     private readonly Dictionary<string, Func<HttpRequestMessage, HttpResponseMessage>> _routes =
         new(StringComparer.Ordinal);
@@ -99,7 +99,7 @@ internal sealed class StubDownstream : HttpMessageHandler
 /// <param name="Authorization">Bearer token, when one was forwarded.</param>
 /// <param name="IdempotencyKey">Idempotency key, when one was forwarded.</param>
 /// <param name="Body">Body, when there was one.</param>
-internal sealed record RecordedRequest(
+public sealed record RecordedRequest(
     string Method,
     string Path,
     string? Authorization,
