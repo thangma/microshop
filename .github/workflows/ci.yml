@@ -65,6 +65,9 @@ jobs:
           # file or a failed restore says nothing on a "file:line: error" line.
           first=$(grep -E '^   FAIL' verify.log 2>/dev/null | head -1 | sed -n 's/.*log: \(.*\))/\1/p')
           if [ -n "$first" ] && [ -f "$first" ]; then
-            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$first" | head -6 | sed 's/^/::error::/' || true
+            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$first" | head -4 | sed 's/^/::error::/' || true
+            # A failing test says "Failed <name>" and then "Error Message:" with the assertion.
+            grep -E '^  Failed |^Failed ' "$first" | head -3 | sed 's/^/::error::/' || true
+            grep -A6 'Error Message:' "$first" | head -6 | sed 's/^/::error::/' || true
             tail -n 6 "$first" | sed 's/^/::error::/' || true
           fi
