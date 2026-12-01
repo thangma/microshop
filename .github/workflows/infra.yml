@@ -41,6 +41,12 @@ jobs:
       - name: Free disk space
         run: docker system prune -af --volumes
 
+      # Gate B step B6 runs the Core host itself, so the runner needs the SDK global.json pins.
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
       - name: Gate B
         env:
           PHASE: ${{ inputs.phase || '1' }}

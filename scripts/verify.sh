@@ -312,21 +312,34 @@ elif ! have_docker; then
 else
     printf '\n### Gate B - runtime (phase %s)\n' "$PHASE"
     run_step B b-up "B1 compose up --wait for the profiles of phase $PHASE" -- gate_b_up
-    run_step B b-health "B2 /health/ready on every app of phase $PHASE" -- gate_b_health
+
+    if [[ -n "$(health_endpoints_for_phase "$PHASE")" ]]; then
+        run_step B b-health "B2 /health/ready on every app of phase $PHASE" -- gate_b_health
+    else
+        skip_step B "B2 /health/ready on every app of phase $PHASE" \
+            "no app containers before Phase 5; B6 checks the Core host directly"
+    fi
     run_step B b-db "B3 database boundaries (scenario S10)" -- ./scripts/check-db-boundaries.sh
     run_step B b-identity "B4 identity: realm, tokens, roles, audience" -- ./scripts/check-keycloak.sh
     run_step B b-broker "B5 broker: vhost shop, credentials, management UI" -- ./scripts/check-rabbitmq.sh
-    run_step B b-deadletters "B6 no dead-letter queue left over" -- gate_b_no_dead_letters
+
+    if [[ "$PHASE" -ge 2 ]]; then
+        run_step B b-core-host "B6 core host: migrate and health endpoints" -- ./scripts/check-core-host.sh
+    else
+        skip_step B "B6 core host: migrate and health endpoints" "the Core host arrives in Phase 2"
+    fi
+
+    run_step B b-deadletters "B7 no dead-letter queue left over" -- gate_b_no_dead_letters
 
     if [[ "$PHASE" -ge 5 ]]; then
-        run_step B b-smoke "B7 end-to-end smoke" -- ./scripts/smoke.sh
+        run_step B b-smoke "B8 end-to-end smoke" -- ./scripts/smoke.sh
     else
-        skip_step B "B7 end-to-end smoke" "smoke starts in Phase 5"
+        skip_step B "B8 end-to-end smoke" "smoke starts in Phase 5"
     fi
 
     if [[ "$PHASE" -ge 7 ]]; then
-        B_FAILS+=("B8 Tempo trace check is not implemented yet (Phase 7)")
-        printf '\n== [gate B] B8 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
+        B_FAILS+=("B9 Tempo trace check is not implemented yet (Phase 7)")
+        printf '\n== [gate B] B9 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
     fi
 fi
 
