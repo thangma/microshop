@@ -5,6 +5,7 @@
 # heavy, so it does not run on every push - dispatch it for the phase you just finished.
 #
 #   gh workflow run infra.yml -f phase=1
+#   gh workflow run infra.yml -f phase=2 -f gate=both     # the whole `verify.sh --phase 2`, i.e. Gate 2
 
 name: infra
 
@@ -12,9 +13,16 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: Phase to verify Gate B for
+        description: Phase to verify for
         required: false
         default: "1"
+      gate:
+        description: Which gate to run - B alone, or both (that is `verify.sh --phase N`)
+        type: choice
+        options:
+          - B
+          - both
+        default: B
 
 permissions:
   contents: read
@@ -25,7 +33,7 @@ concurrency:
 
 jobs:
   gate-b:
-    name: gate B (runtime)
+    name: ${{ inputs.gate == 'both' && 'gate 2 (A and B)' || 'gate B (runtime)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -47,9 +55,14 @@ jobs:
       - name: Gate B
         env:
           PHASE: ${{ inputs.phase || '1' }}
+          GATE: ${{ inputs.gate || 'B' }}
         run: |
           set -o pipefail
-          ./scripts/verify.sh --gate B --phase "$PHASE" 2>&1 | tee verify.log
+          if [[ "$GATE" == "both" ]]; then
+            ./scripts/verify.sh --phase "$PHASE" 2>&1 | tee verify.log
+          else
+            ./scripts/verify.sh --gate B --phase "$PHASE" 2>&1 | tee verify.log
+          fi
 
       # Action logs are not reachable from every environment, so republish the per-step
       # verdicts from verify-status.json as annotations on the run. A failing step gets one
