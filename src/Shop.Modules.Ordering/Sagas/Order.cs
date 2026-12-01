@@ -35,17 +35,17 @@ public sealed class Order : Saga
 {
     public Guid Id { get; set; }
 
-    internal OrderSagaState State { get; set; } = OrderSagaState.AwaitingStock;
+    public OrderSagaState State { get; set; } = OrderSagaState.AwaitingStock;
 
-    internal string CustomerId { get; set; } = string.Empty;
+    public string CustomerId { get; set; } = string.Empty;
 
-    internal string? CancelReason { get; set; }
+    public string? CancelReason { get; set; }
 
-    internal List<OrderedLine> Lines { get; set; } = [];
+    public List<OrderedLine> Lines { get; set; } = [];
 
-    internal decimal Total { get; set; }
+    public decimal Total { get; set; }
 
-    internal string Currency { get; set; } = "VND";
+    public string Currency { get; set; } = "VND";
 
     /// <summary>
     /// Starts the saga: take the identity from the checkout, write the order row, ask for the stock

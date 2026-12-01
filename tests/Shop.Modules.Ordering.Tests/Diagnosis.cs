@@ -66,6 +66,8 @@ public sealed class Diagnosis(OrderFlowFixture fixture)
                      "select count(*) from wolverine_core.order_saga",
                      "select count(*) from wolverine_core.wolverine_outgoing_envelopes",
                      "select count(*) from wolverine_core.wolverine_dead_letters",
+                     "select state from wolverine_core.order_saga where id = @id",
+                     "select string_agg(distinct message_type, ',') from wolverine_core.wolverine_incoming_envelopes",
                      "select string_agg(message_type || ' => ' || exception_message, ' || ') from wolverine_core.wolverine_dead_letters",
                  ])
         {
