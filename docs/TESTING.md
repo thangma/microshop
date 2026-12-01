@@ -36,13 +36,22 @@ Must all pass:
 {
   "timestamp": "2026-12-01T10:00:00Z",
   "phase": 4,
-  "gateA": { "passed": true, "failures": [] },
-  "gateB": { "passed": false, "failures": ["bff-web /health/ready returned 503"] },
+  "gateA": { "passed": true, "failures": [], "skippedChecks": [] },
+  "gateB": {
+    "applied": true,
+    "passed": false,
+    "failures": ["bff-web /health/ready returned 503"],
+    "skippedChecks": ["B3 end-to-end smoke: smoke starts in Phase 5"]
+  },
   "verdict": "fail"
 }
 ```
 
-- `verdict` is `pass` only if both gates passed. Reviewers, CI and any supervising process read this file; never write it by hand. The file must be reproducible by re-running the same command, whatever agent or harness produced it.
+- `failures` lists checks that ran and failed. `skippedChecks` lists checks that cannot apply yet, always with a reason.
+- Skipping is only allowed where the thing being checked does not exist yet: `A5` until `deploy/docker-compose.yml` exists, `B3` before Phase 5. A check that could run is never skipped - a missing tool (docker, for example) is a failure, not a skip.
+- `gateB.applied` is `false` when the phase has no runtime yet (Phase 0). `verdict` is `pass` only when Gate A passed and Gate B either passed or was not applicable.
+
+- Reviewers, CI and any supervising process read this file; never write it by hand. The file must be reproducible by re-running the same command, whatever agent or harness produced it.
 
 ## 4. Test levels
 

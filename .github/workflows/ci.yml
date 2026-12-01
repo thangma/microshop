@@ -1,15 +1,13 @@
 # Continuous integration.
 #
-# Runs the same Gate A commands a developer runs locally (docs/TESTING.md section 1).
-# The local `./scripts/verify.sh` stays authoritative; CI only proves the checks pass
-# on a clean machine, which is also how agents without a local .NET SDK verify work.
+# Runs the authoritative gate script, `scripts/verify.sh --gate A`, on a clean machine.
+# Gate B needs the Docker stack and stays a local/phase concern (docs/TESTING.md section 2).
 #
-# No harness or agent vendor is involved: this is plain `dotnet` plus a shell script.
+# Every push on any branch is verified, so a branch can be checked without an open pull
+# request. No harness or agent vendor is involved: plain `dotnet` plus a shell script.
 
 name: ci
 
-# Every push is verified, on any branch: a branch can be verified without an open pull
-# request, which matters when several agents or people merge quickly.
 on:
   push:
   pull_request:
@@ -27,7 +25,7 @@ jobs:
   gate-a:
     name: gate A (static and in-process)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -41,36 +39,29 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Restore
+      - name: Gate A
         run: |
           set -o pipefail
-          dotnet restore Shop.sln 2>&1 | tee restore.log
+          ./scripts/verify.sh --gate A 2>&1 | tee verify.log
 
-      - name: Build (warnings are errors)
-        run: |
-          set -o pipefail
-          dotnet build Shop.sln -warnaserror --no-restore 2>&1 | tee build.log
-
-      - name: Format check
-        run: |
-          set -o pipefail
-          dotnet format Shop.sln --verify-no-changes --no-restore 2>&1 | tee format.log
-
-      - name: Harness-neutral agent docs (Gate A item 7)
-        run: ./scripts/check-agent-docs.sh
-
-      - name: Tests (unit, integration, architecture)
-        run: |
-          set -o pipefail
-          dotnet test Shop.sln --filter "Category!=E2E" --no-build 2>&1 | tee test.log
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-status
+          path: |
+            verify-status.json
+            .verify/
+          if-no-files-found: ignore
 
       # Action-log downloads are blocked in some agent environments, so failures are
       # republished as check-run annotations: those are readable through the checks API.
       - name: Publish failures as annotations
         if: failure()
         run: |
-          for f in restore.log build.log format.log test.log; do
+          grep -E '^   FAIL' verify.log 2>/dev/null | sed 's/^/::error::/' || true
+          for f in .verify/*.log; do
             [ -f "$f" ] || continue
-            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$f" | head -60 | sed 's/^/::error::/' || true
-            grep -E '^\s*(Failed|Error Message)' "$f" | head -30 | sed 's/^/::error::/' || true
+            grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$f" | head -40 | sed 's/^/::error::/' || true
+            grep -E '^\s*(Failed |Error Message)' "$f" | head -20 | sed 's/^/::error::/' || true
           done
