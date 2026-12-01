@@ -43,6 +43,8 @@ public sealed record VoidPayment(Guid OrderId);
 
 `OrderCancelled.Reason` values: `OutOfStock`, `PaymentFailed`, `PaymentTimeout`, `SagaTimeout`.
 
+The block above is also executable: `tests/Shop.Messages.Tests` keeps one JSON file per message under `snapshots/` and fails on a renamed property, a changed parameter order, a dropped field, a new message without a snapshot, or a snapshot that no longer round-trips. Changing a payload therefore means changing this file and the snapshot in the same commit.
+
 ### Who publishes and consumes
 
 | Message | Kind | Publisher | Consumers |

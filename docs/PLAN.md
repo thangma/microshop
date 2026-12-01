@@ -68,7 +68,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 4 - Ordering, Payment mock and the saga (the core learning)
 
-- [ ] **P4.1 Messages.** Add all messages from CONTRACTS section 1 to `Shop.Messages`, with snapshot tests.
+- [x] **P4.1 Messages.** Add all messages from CONTRACTS section 1 to `Shop.Messages`, with snapshot tests.
   Verify: contract tests pass.
 - [ ] **P4.2 Catalog stock reservation.** Handlers for `ReserveStock` (all-or-nothing), `ReleaseStock`, `OrderConfirmed`; reservation table with unique `(order_id, product_id)`; admin stock endpoint.
   Verify: unit + integration tests including replay of each message.
