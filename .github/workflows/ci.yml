@@ -64,4 +64,7 @@ jobs:
             [ -f "$f" ] || continue
             grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$f" | head -40 | sed 's/^/::error::/' || true
             grep -A12 'Error Message:' "$f" | head -40 | sed 's/^/::error::/' || true
+            # An error that matches none of the patterns above (a broken solution file, a failed
+            # restore, a tool that refuses to start) still has to be readable from the check run.
+            tail -n 12 "$f" | sed 's/^/::error::/' || true
           done
