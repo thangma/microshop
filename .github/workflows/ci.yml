@@ -67,7 +67,7 @@ jobs:
           if [ -n "$first" ] && [ -f "$first" ]; then
             grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$first" | head -4 | sed 's/^/::error::/' || true
             # A failing test says "Failed <name>" and then "Error Message:" with the assertion.
-            grep -E '^  Failed |^Failed ' "$first" | head -6 | sed 's/^/::error::/' || true
-            grep -A8 'Error Message:' "$first" | head -60 | sed 's/^/::error::/' || true
+            # One line per failure: the test name, then the exception line of its assertion.
+            awk '/^  Failed /{print "::error::" $0} /Error Message:/{getline; print "::error::    " $0}' "$first" | head -14 || true
             tail -n 6 "$first" | sed 's/^/::error::/' || true
           fi
