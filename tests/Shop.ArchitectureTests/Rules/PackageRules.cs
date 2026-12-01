@@ -14,6 +14,8 @@ public static class PackageRules
 
     public static IReadOnlyList<string> FindBannedPackages(IEnumerable<PackageReference> packages)
     {
+        ArgumentNullException.ThrowIfNull(packages);
+
         List<string> violations = [];
 
         foreach (PackageReference package in packages)
@@ -32,13 +34,26 @@ public static class PackageRules
         return violations;
     }
 
-    public static IReadOnlyList<string> CheckProjectPackages(IReadOnlyList<ProjectModel> projects) =>
-        [.. projects.SelectMany(project => FindBannedPackages(project.PackageReferences)
-            .Select(violation => $"{project.RelativePath}: {violation}"))];
+    public static IReadOnlyList<string> CheckProjectPackages(IReadOnlyList<ProjectModel> projects)
+    {
+        ArgumentNullException.ThrowIfNull(projects);
 
-    public static IReadOnlyList<string> CheckCentralPackages(IReadOnlyList<PackageReference> centralPackages) =>
-        [.. FindBannedPackages(centralPackages)
-            .Select(violation => $"{CheckedSources[0]}: {violation}")];
+        return
+        [
+            .. projects.SelectMany(project => FindBannedPackages(project.PackageReferences)
+                .Select(violation => $"{project.RelativePath}: {violation}")),
+        ];
+    }
+
+    public static IReadOnlyList<string> CheckCentralPackages(IReadOnlyList<PackageReference> centralPackages)
+    {
+        ArgumentNullException.ThrowIfNull(centralPackages);
+
+        return
+        [
+            .. FindBannedPackages(centralPackages).Select(violation => $"{CheckedSources[0]}: {violation}"),
+        ];
+    }
 
     public static bool IsMajorVersionAtLeast(string? version, int major)
     {

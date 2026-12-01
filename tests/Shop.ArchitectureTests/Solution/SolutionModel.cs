@@ -71,7 +71,7 @@ public static class SolutionModel
         return new ProjectModel(Path.GetFileNameWithoutExtension(path), relativePath, projectReferences, packages);
     }
 
-    private static IReadOnlyList<ProjectModel> LoadProjects(string folder)
+    private static List<ProjectModel> LoadProjects(string folder)
     {
         string directory = Path.Combine(RepositoryRoot, folder);
 
@@ -81,7 +81,7 @@ public static class SolutionModel
             .ToList();
     }
 
-    private static IReadOnlyList<PackageReference> LoadCentralPackages()
+    private static List<PackageReference> LoadCentralPackages()
     {
         string path = Path.Combine(RepositoryRoot, "Directory.Packages.props");
 

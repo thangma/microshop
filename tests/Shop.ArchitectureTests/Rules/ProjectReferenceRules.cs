@@ -10,20 +10,27 @@ namespace Shop.ArchitectureTests.Rules;
 public static class ProjectReferenceRules
 {
     /// <summary>Every rule that applies to shipping code.</summary>
-    public static IReadOnlyList<string> CheckProduction(IReadOnlyList<ProjectModel> productionProjects) =>
-    [
-        .. ModulesMustNotReferenceOtherModules(productionProjects),
-        .. ModulesMustNotReferenceServicesOrHosts(productionProjects),
-        .. ServicesMustNotReferenceModulesServicesOrCore(productionProjects),
-        .. MessagesMustReferenceNothing(productionProjects),
-        .. BuildingBlocksMustNotReferenceModulesServicesOrHosts(productionProjects),
-        .. OnlyCoreReferencesModuleImplementations(productionProjects),
-        .. NobodyReferencesEdgeProjects(productionProjects),
-    ];
+    public static IReadOnlyList<string> CheckProduction(IReadOnlyList<ProjectModel> productionProjects)
+    {
+        ArgumentNullException.ThrowIfNull(productionProjects);
+
+        return
+        [
+            .. ModulesMustNotReferenceOtherModules(productionProjects),
+            .. ModulesMustNotReferenceServicesOrHosts(productionProjects),
+            .. ServicesMustNotReferenceModulesServicesOrCore(productionProjects),
+            .. MessagesMustReferenceNothing(productionProjects),
+            .. BuildingBlocksMustNotReferenceModulesServicesOrHosts(productionProjects),
+            .. OnlyCoreReferencesModuleImplementations(productionProjects),
+            .. NobodyReferencesEdgeProjects(productionProjects),
+        ];
+    }
 
     /// <summary>Rule 1: a module implementation may only see another module through its PublicApi.</summary>
     public static IReadOnlyList<string> ModulesMustNotReferenceOtherModules(IReadOnlyList<ProjectModel> projects)
     {
+        ArgumentNullException.ThrowIfNull(projects);
+
         List<string> violations = [];
 
         foreach (ProjectModel module in projects.Where(project => project.IsModuleImplementation))
@@ -41,6 +48,8 @@ public static class ProjectReferenceRules
     /// <summary>Rule 2: modules never see services, the gateway, the BFFs or Core.</summary>
     public static IReadOnlyList<string> ModulesMustNotReferenceServicesOrHosts(IReadOnlyList<ProjectModel> projects)
     {
+        ArgumentNullException.ThrowIfNull(projects);
+
         List<string> violations = [];
 
         foreach (ProjectModel module in projects.Where(project => project.IsModule))
@@ -57,6 +66,8 @@ public static class ProjectReferenceRules
     /// <summary>Rule 3: a service is a leaf: no modules, no other services, no Core.</summary>
     public static IReadOnlyList<string> ServicesMustNotReferenceModulesServicesOrCore(IReadOnlyList<ProjectModel> projects)
     {
+        ArgumentNullException.ThrowIfNull(projects);
+
         List<string> violations = [];
 
         foreach (ProjectModel service in projects.Where(project => project.IsService))
@@ -76,6 +87,8 @@ public static class ProjectReferenceRules
     /// <summary>Rule 4: <c>Shop.Messages</c> is records only and references nothing from the solution.</summary>
     public static IReadOnlyList<string> MessagesMustReferenceNothing(IReadOnlyList<ProjectModel> projects)
     {
+        ArgumentNullException.ThrowIfNull(projects);
+
         ProjectModel? messages = projects.FirstOrDefault(project => project.Name == "Shop.Messages");
         if (messages is null)
         {
@@ -90,6 +103,8 @@ public static class ProjectReferenceRules
     /// <summary>Rule 5: BuildingBlocks is cross-cutting setup and knows no module, service or host.</summary>
     public static IReadOnlyList<string> BuildingBlocksMustNotReferenceModulesServicesOrHosts(IReadOnlyList<ProjectModel> projects)
     {
+        ArgumentNullException.ThrowIfNull(projects);
+
         ProjectModel? buildingBlocks = projects.FirstOrDefault(project => project.Name == "Shop.BuildingBlocks");
         if (buildingBlocks is null)
         {
@@ -105,6 +120,8 @@ public static class ProjectReferenceRules
     /// <summary>Rule 6: only <c>Shop.Core</c> composes module implementations.</summary>
     public static IReadOnlyList<string> OnlyCoreReferencesModuleImplementations(IReadOnlyList<ProjectModel> projects)
     {
+        ArgumentNullException.ThrowIfNull(projects);
+
         List<string> violations = [];
 
         foreach (ProjectModel project in projects.Where(project => project.Name != "Shop.Core"))
@@ -121,6 +138,8 @@ public static class ProjectReferenceRules
     /// <summary>Rule 7: nothing references the edge projects; they are the entry points.</summary>
     public static IReadOnlyList<string> NobodyReferencesEdgeProjects(IReadOnlyList<ProjectModel> projects)
     {
+        ArgumentNullException.ThrowIfNull(projects);
+
         List<string> violations = [];
 
         foreach (ProjectModel project in projects)
