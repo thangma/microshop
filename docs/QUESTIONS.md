@@ -98,3 +98,13 @@
 
 **Known deviation.** `docs/CONTRACTS.md` section 1 describes `shop.events` as a *topic* exchange with routing keys `<owner>.<event-kebab>` and one queue per consumer. Today it is declared as a fanout exchange with no routing keys: there is one publisher and no consumer yet, so a binding without a key is enough, and the tests bind that way. The swap to topic (plus routing keys and per-consumer bindings) belongs to the phase that introduces the first real consumer queue (Ordering in P4, Search/Recommendation in P5/P6); messages do not change, only the bindings do.
 
+## Q11 - Why the cart's order-outcome handlers need no bookkeeping (P3.3)
+
+**Decision.** `OrderOutcomeHandler` reacts to `OrderConfirmed` by removing the lines, clearing the discount code and setting the cart back to `Open`, and to `OrderCancelled` by setting it to `Open`. Both handlers early-return when there is nothing to do: no cart for that customer, or a cart already in the state the message asks for. Neither stores a "last processed message" marker, and the idempotency key from checkout is never deleted.
+
+**Alternatives.** An inbox table keyed by `(message id, handler)`; deleting the idempotency key when the order finishes; wiping the cart on `OrderCancelled` too (simpler, but the customer loses what they were buying).
+
+**Reason.** Both handlers write an absolute state, not a delta, so replaying them is harmless by construction - the second delivery finds the target state and returns. That is stronger than a marker table, because it also survives a message that is replayed days later against a cart that has moved on. Keeping the idempotency key is what makes a late client retry still answer with the original order id (S5) even after the cart was cleared; deleting it would turn a retry into a second order.
+
+**Consequence for tests.** The two integration tests invoke each handler twice through the real bus (`IMessageBus.InvokeAsync`) and assert the cart is unchanged after the replay, including a replayed `OrderConfirmed` followed by a checkout retry with the same key still answering the original `orderId`.
+
