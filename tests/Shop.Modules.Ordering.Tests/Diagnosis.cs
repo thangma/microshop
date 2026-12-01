@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Npgsql;
 using Xunit;
 
@@ -32,11 +33,13 @@ public sealed class Diagnosis(OrderFlowFixture fixture) : IAsyncLifetime
 
         var customer = "diag-" + Guid.NewGuid().ToString("N")[..8];
 
-        using (await fixture.Client.SendAsync(Admin(
+        using (HttpResponseMessage item = await fixture.Client.SendAsync(As(
+            customer,
             HttpMethod.Put,
             $"/api/v1/cart/items/{productId}",
-            $"{{\"customerId\":\"{customer}\",\"quantity\":2}}")))
+            new { quantity = 2 })))
         {
+            item.EnsureSuccessStatusCode();
         }
 
         using var checkoutRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/cart/checkout");
@@ -113,5 +116,18 @@ public sealed class Diagnosis(OrderFlowFixture fixture) : IAsyncLifetime
         return request;
     }
 
-    private static HttpRequestMessage Admin(HttpMethod method, string path) => Admin(method, path, string.Empty);
+    private static HttpRequestMessage As(string customer, HttpMethod method, string path, object? body = null)
+    {
+        var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null
+                ? null
+                : new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
+        };
+
+        request.Headers.Add("X-Test-Roles", "customer");
+        request.Headers.Add("X-Test-Sub", customer);
+
+        return request;
+    }
 }
