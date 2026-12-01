@@ -96,7 +96,11 @@ A shell script (not plain SQL, so it can read env vars) executed by the image on
 - roles `core_app`, `catalog_app`, `cart_app`, `ordering_app`, `payment_app`, `reco_app`, `keycloak_app`, each with `LOGIN` and a password from env,
 - grants: a module role has full rights on its own schema and on `wolverine_core` (module roles) / its service's wolverine schema; nothing on other schemas. `core_app` owns `wolverine_core`.
 
-Verification: connecting as `catalog_app` and selecting from `cart.carts` must fail with permission denied.
+- `CONNECT` is revoked from `PUBLIC` on both databases; only the roles listed above may connect at all.
+- Every statement is idempotent (`WHERE NOT EXISTS`, `IF NOT EXISTS`) and a missing password variable aborts the script.
+
+Verification: `./scripts/check-db-boundaries.sh` against the running `core` profile - `catalog_app` writes in `catalog`, is refused on
+`cart.*` and cannot connect to the `keycloak` database (scenario S10). It runs as Gate B step B3.
 
 ## 5. Keycloak realm (`deploy/keycloak/shop-realm.json`, imported on start)
 

@@ -28,6 +28,15 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       POSTGRES_DB: ${POSTGRES_DB:-shop}
+      # Read by 01-init.sh on first boot only.
+      CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:?set CORE_DB_PASSWORD in deploy/.env}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?set CATALOG_DB_PASSWORD in deploy/.env}
+      CART_DB_PASSWORD: ${CART_DB_PASSWORD:?set CART_DB_PASSWORD in deploy/.env}
+      ORDERING_DB_PASSWORD: ${ORDERING_DB_PASSWORD:?set ORDERING_DB_PASSWORD in deploy/.env}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?set PAYMENT_DB_PASSWORD in deploy/.env}
+      RECO_DB_PASSWORD: ${RECO_DB_PASSWORD:?set RECO_DB_PASSWORD in deploy/.env}
+      KEYCLOAK_DB_USER: ${KEYCLOAK_DB_USER:-keycloak_app}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in deploy/.env}
       TZ: UTC
     ports:
       - "5432:5432"

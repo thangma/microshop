@@ -1,0 +1,73 @@
+# Gate B on a machine that actually has Docker.
+#
+# Gate B is the runtime gate (docs/TESTING.md section 2): bring the stack up, hit the health
+# endpoints, prove the database boundaries, check the broker and run the smoke test. It is
+# heavy, so it does not run on every push - dispatch it for the phase you just finished.
+#
+#   gh workflow run infra.yml -f phase=1
+
+name: infra
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Phase to verify Gate B for
+        required: false
+        default: "1"
+  push:
+    paths:
+      - .github/workflows/infra.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate-b:
+    name: gate B (runtime)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prepare the dev env
+        run: cp deploy/.env.example deploy/.env
+
+      - name: Free disk space
+        run: docker system prune -af --volumes
+
+      - name: Gate B
+        env:
+          PHASE: ${{ inputs.phase || '1' }}
+        run: |
+          set -o pipefail
+          ./scripts/verify.sh --gate B --phase "$PHASE" 2>&1 | tee verify.log
+
+      # Action logs are not reachable from every environment; republish the failures.
+      - name: Publish failures as annotations
+        if: failure()
+        run: |
+          grep -E '^   FAIL|^FAIL' verify.log 2>/dev/null | sed 's/^/::error::/' || true
+          for f in .verify/*.log; do
+            [ -f "$f" ] || continue
+            tail -40 "$f" | sed "s|^|::error::${f}: |" || true
+          done
+
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-b-evidence
+          path: |
+            verify-status.json
+            .verify/
+          if-no-files-found: ignore
+
+      - name: Tear down
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml --profile core down -v || true
