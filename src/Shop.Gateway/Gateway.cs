@@ -1,12 +1,10 @@
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using Shop.BuildingBlocks.Auth;
 using Shop.BuildingBlocks.Http;
-using System.Threading.RateLimiting;
 using Yarp.ReverseProxy.Configuration;
 
 namespace Shop.Gateway;
@@ -75,7 +73,7 @@ public static class Gateway
         {
             ArgumentNullException.ThrowIfNull(next);
 
-            string correlationId = context.Request.Headers.TryGetValue(CorrelationHeader, out var provided)
+            string correlationId = context.Request.Headers.TryGetValue(CorrelationHeader, out StringValues provided)
                 && !string.IsNullOrWhiteSpace(provided.ToString())
                     ? provided.ToString()
                     : Guid.CreateVersion7().ToString();

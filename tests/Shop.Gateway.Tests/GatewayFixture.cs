@@ -92,7 +92,7 @@ internal sealed class StubBffForwarder(GatewayFixture fixture) : IForwarderHttpC
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            Dictionary<string, string> headers = request.Headers.ToDictionary(
+            var headers = request.Headers.ToDictionary(
                 header => header.Key,
                 header => string.Join(',', header.Value),
                 StringComparer.OrdinalIgnoreCase);
