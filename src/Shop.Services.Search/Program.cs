@@ -1,12 +1,33 @@
+using Shop.BuildingBlocks.Auth;
+using Shop.BuildingBlocks.Health;
+using Shop.BuildingBlocks.Http;
+using Shop.BuildingBlocks.Messaging;
+using Shop.BuildingBlocks.Telemetry;
+using Shop.Services.Search;
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+
+builder.Services
+    .AddShopTelemetry(builder.Configuration, "search")
+    .AddShopAuth(builder.Configuration)
+    .AddShopMessaging(builder.Configuration, SearchService.ConfigureMessaging)
+    .AddShopProblemDetails()
+    .AddShopHealth()
+    .AddSearchService(builder.Configuration);
 
 WebApplication app = builder.Build();
 
-app.MapGet("/health/live", () => Results.Ok(new HealthResponse("live", "Shop.Services.Search")));
+app.UseShopProblemDetails();
+app.MapShopHealth();
+SearchService.MapEndpoints(app);
+
+// The index is created before the queue is read, so the first product event never meets a missing
+// index; a cluster that is not up yet fails the start, and compose restarts the container.
+await SearchService.InitializeAsync(app.Services);
+
+app.Logger.LogInformation("Search answers from the {Backend} backend", SearchService.Backend(app.Services));
 
 app.Run();
 
-internal sealed record HealthResponse(string Status, string Component);
-
 /// <summary>Exposed so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
-public partial class Program { }
+public partial class Program;

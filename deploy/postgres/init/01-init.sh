@@ -52,6 +52,7 @@ create_role cart_app "$CART_DB_PASSWORD"
 create_role ordering_app "$ORDERING_DB_PASSWORD"
 create_role payment_app "$PAYMENT_DB_PASSWORD"
 create_role reco_app "$RECO_DB_PASSWORD"
+create_role search_app "$SEARCH_DB_PASSWORD"
 create_role "$KEYCLOAK_DB_USER" "$KEYCLOAK_DB_PASSWORD"
 
 echo 'creating databases'
@@ -71,9 +72,12 @@ CREATE SCHEMA IF NOT EXISTS cart AUTHORIZATION cart_app;
 CREATE SCHEMA IF NOT EXISTS ordering AUTHORIZATION ordering_app;
 CREATE SCHEMA IF NOT EXISTS payment AUTHORIZATION payment_app;
 CREATE SCHEMA IF NOT EXISTS reco AUTHORIZATION reco_app;
+-- Search owns the PostgreSQL fallback index (Search__Backend=postgres) and its inbox.
+CREATE SCHEMA IF NOT EXISTS search AUTHORIZATION search_app;
 CREATE SCHEMA IF NOT EXISTS wolverine_core AUTHORIZATION core_app;
 CREATE SCHEMA IF NOT EXISTS wolverine_payment AUTHORIZATION payment_app;
 CREATE SCHEMA IF NOT EXISTS wolverine_reco AUTHORIZATION reco_app;
+CREATE SCHEMA IF NOT EXISTS wolverine_search AUTHORIZATION search_app;
 
 -- Module roles share the core messaging schema, nothing else.
 GRANT USAGE, CREATE ON SCHEMA wolverine_core TO catalog_app, cart_app, ordering_app;
@@ -81,8 +85,8 @@ GRANT USAGE, CREATE ON SCHEMA wolverine_core TO catalog_app, cart_app, ordering_
 -- Sharing the schema is not enough: the saga, the outbox and the inbox live in wolverine_core and a
 -- handler writes them with the module's own connection, so without table rights every handler that
 -- returns a message dies at runtime - in a container only, because the integration tests connect as a
--- superuser. That is how P5.5 first showed up: `catalog.reserve-stock` dead-lettered and the order sat
--- in `Pending` (docs/PROGRESS.md, docs/QUESTIONS.md Q20).
+-- superuser. That is how the phase-5 gate first showed up: `catalog.reserve-stock` dead-lettered and
+-- every order sat in `Pending` (docs/PROGRESS.md, docs/QUESTIONS.md Q20).
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA wolverine_core
     TO catalog_app, cart_app, ordering_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA wolverine_core
@@ -106,12 +110,12 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 
 -- Connection is opt-in: a role that is not listed cannot even connect.
 REVOKE CONNECT ON DATABASE "$SHOP_DB" FROM PUBLIC;
-GRANT CONNECT ON DATABASE "$SHOP_DB" TO core_app, catalog_app, cart_app, ordering_app, payment_app, reco_app;
+GRANT CONNECT ON DATABASE "$SHOP_DB" TO core_app, catalog_app, cart_app, ordering_app, payment_app, reco_app, search_app;
 
 -- Each module applies its own migrations, and "create schema if not exists" is checked against
 -- the database before it looks at the schema, so the module roles need CREATE here as well. It
 -- only lets them add a schema: data in another module's schema stays unreachable (scenario S10).
-GRANT CREATE ON DATABASE "$SHOP_DB" TO core_app, catalog_app, cart_app, ordering_app, payment_app, reco_app;
+GRANT CREATE ON DATABASE "$SHOP_DB" TO core_app, catalog_app, cart_app, ordering_app, payment_app, reco_app, search_app;
 SQL
 
 echo 'locking down the keycloak database'

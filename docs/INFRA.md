@@ -64,7 +64,7 @@ Compose validates with `--env-file deploy/.env.example`, because `deploy/.env` i
 | Variable | Purpose |
 |---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | superuser for init |
-| `CORE_DB_PASSWORD`, `CATALOG_DB_PASSWORD`, `CART_DB_PASSWORD`, `ORDERING_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `RECO_DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD` | role passwords created by init |
+| `CORE_DB_PASSWORD`, `CATALOG_DB_PASSWORD`, `CART_DB_PASSWORD`, `ORDERING_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `RECO_DB_PASSWORD`, `SEARCH_DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD` | role passwords created by init |
 | `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_DEFAULT_VHOST=shop` | broker access |
 | `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Keycloak admin |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana admin |

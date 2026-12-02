@@ -35,6 +35,7 @@ services:
       ORDERING_DB_PASSWORD: ${ORDERING_DB_PASSWORD:?set ORDERING_DB_PASSWORD in deploy/.env}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?set PAYMENT_DB_PASSWORD in deploy/.env}
       RECO_DB_PASSWORD: ${RECO_DB_PASSWORD:?set RECO_DB_PASSWORD in deploy/.env}
+      SEARCH_DB_PASSWORD: ${SEARCH_DB_PASSWORD:?set SEARCH_DB_PASSWORD in deploy/.env}
       KEYCLOAK_DB_USER: ${KEYCLOAK_DB_USER:-keycloak_app}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in deploy/.env}
       TZ: UTC
@@ -118,6 +119,48 @@ services:
       Otel__Enabled: "true"
     ports:
       - "5103:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 256m
+
+  search:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: src/Shop.Services.Search/Dockerfile
+    profiles: ["apps"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # The service owns schema `search` (the PostgreSQL fallback) and its inbox in `wolverine_search`.
+      ConnectionStrings__Search: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=search_app;Password=${SEARCH_DB_PASSWORD:?set SEARCH_DB_PASSWORD in deploy/.env}
+      ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=search_app;Password=${SEARCH_DB_PASSWORD:?set SEARCH_DB_PASSWORD in deploy/.env}
+      Messaging__Schema: wolverine_search
+      Messaging__Exchange: shop.events
+      Rabbit__Host: rabbitmq
+      Rabbit__Port: "5672"
+      Rabbit__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-shop}
+      Rabbit__User: ${RABBITMQ_DEFAULT_USER:?set RABBITMQ_DEFAULT_USER in deploy/.env}
+      Rabbit__Password: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS in deploy/.env}
+      # `Search__Backend=postgres` answers from full-text search instead (docs/INFRA.md section 8).
+      Search__Backend: ${SEARCH_BACKEND:-opensearch}
+      Search__IndexName: products
+      OpenSearch__Url: ${OPENSEARCH_URL:-http://opensearch:9200}
+      Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
+      Auth__ValidIssuer: ${KC_HOSTNAME:-http://localhost:8180}/realms/shop
+      Auth__Audience: shop-api
+      Otel__Endpoint: http://otel-collector:4317
+      Otel__Enabled: "true"
+    ports:
+      - "5104:8080"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
       interval: 10s

@@ -52,6 +52,12 @@ jobs:
         with:
           global-json-file: global.json
 
+      # The search tests and the search container both need a higher vm.max_map_count than the runner
+      # allows by default (docs/INFRA.md section 8).
+      - name: Raise vm.max_map_count for OpenSearch
+        run: sudo sysctl -w vm.max_map_count=262144
+        if: runner.os == 'Linux'
+
       - name: Gate B
         env:
           PHASE: ${{ inputs.phase || '1' }}

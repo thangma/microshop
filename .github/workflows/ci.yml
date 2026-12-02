@@ -39,6 +39,12 @@ jobs:
         with:
           global-json-file: global.json
 
+      # OpenSearch maps more memory areas than the runner allows by default (docs/INFRA.md section 8);
+      # the search tests start a real cluster.
+      - name: Raise vm.max_map_count for the OpenSearch container
+        run: sudo sysctl -w vm.max_map_count=262144
+        if: runner.os == 'Linux'
+
       - name: Gate A
         run: |
           set -o pipefail
