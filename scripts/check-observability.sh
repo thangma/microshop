@@ -67,7 +67,7 @@ wait_for_contains() {
 
 printf 'observability pipeline (profile obs)\n'
 
-wait_for_contains "the collector's Prometheus endpoint answers" "http://localhost:8889/metrics" "otelcol" "$WAIT_SECONDS"
+wait_for_contains "the collector's Prometheus endpoint answers" "http://localhost:8889/metrics" "# HELP" "$WAIT_SECONDS"
 wait_for_contains "Tempo reports ready" "$TEMPO_URL/ready" "ready" "$WAIT_SECONDS"
 wait_for_contains "Loki reports ready" "$LOKI_URL/ready" "ready" "$WAIT_SECONDS"
 wait_for_contains "Prometheus reports ready" "$PROMETHEUS_URL/-/ready" "Ready" "$WAIT_SECONDS"
@@ -178,7 +178,7 @@ fi
 
 printf 'logs carry the trace id\n'
 # The id the trace probe just matched, so this is the correlation Grafana draws and not a proxy for it.
-trace_id=$(printf '%s\n' "$trace_report" | sed -n 's/^match=//p' | head -1)
+trace_id=$(printf '%s\n' "$trace_report" | sed -n 's/^ *match=//p' | head -1)
 log_filter="trace_id=\"$trace_id\""
 now_ns=$(date +%s%N)
 start_ns=$((now_ns - 3600 * 1000000000))
