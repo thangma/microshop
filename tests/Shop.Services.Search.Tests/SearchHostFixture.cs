@@ -17,6 +17,8 @@ using Shop.Services.Search.Contracts;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
 using Wolverine;
+using Wolverine.Postgresql;
+using Wolverine.RabbitMQ;
 using Xunit;
 
 namespace Shop.Services.Search.Tests;
@@ -229,7 +231,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
             FormattableString.Invariant($"product {productId} was still in '{text}' after {timeout.TotalSeconds} s"));
     }
 
-    private static async Task<IMessageBus> StartPublisherAsync(Dictionary<string, string?> settings)
+    private async Task<IMessageBus> StartPublisherAsync(Dictionary<string, string?> settings)
     {
         var publisherSettings = new Dictionary<string, string?>(settings, StringComparer.Ordinal)
         {
@@ -260,10 +262,10 @@ public abstract class SearchHostFixture : IAsyncLifetime
             options.PublishToShopEvents<ProductDeleted>();
         });
 
-        IHost host = builder.Build();
-        await host.StartAsync();
+        _publisher = builder.Build();
+        await _publisher.StartAsync();
 
-        return host.Services.GetRequiredService<IMessageBus>();
+        return _publisher.Services.GetRequiredService<IMessageBus>();
     }
 }
 
