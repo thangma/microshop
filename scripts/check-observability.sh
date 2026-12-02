@@ -111,6 +111,111 @@ for target in json.load(sys.stdin)["data"]["activeTargets"]:
 ')
 fi
 
+# --- instrumentation, P7.2 ---------------------------------------------------------------------
+#
+# Everything below needs a request to have gone through the stack, which is why B9 runs after the
+# smoke test: the trace, the metric and the log line all describe that checkout.
+
+printf 'wolverine metrics\n'
+metric_answer=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
+    --data-urlencode 'query=count({__name__=~"wolverine_.+"})' 2>/dev/null) || metric_answer=""
+if printf '%s' "$metric_answer" | grep -q '"value":\['; then
+    ok "Prometheus holds Wolverine's own metrics"
+else
+    bad "Prometheus holds no wolverine_* metric"
+    printf '      %s\n' "$(printf '%s' "$metric_answer" | cut -c1-300)" >&2
+fi
+
+printf 'traces across the broker\n'
+trace_report=$(python3 - "$TEMPO_URL" <<'PY'
+import json
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+tempo = sys.argv[1].rstrip("/")
+now = int(time.time())
+query = urllib.parse.urlencode({
+    "tags": "service.name=shop-gateway",
+    "limit": "20",
+    "start": str(now - 3600),
+    "end": str(now),
+})
+
+with urllib.request.urlopen(f"{tempo}/api/search?{query}", timeout=15) as response:
+    found = json.load(response)
+
+services_by_trace = {}
+
+for entry in found.get("traces", []):
+    trace_id = entry.get("traceID")
+
+    if not trace_id:
+        continue
+
+    try:
+        with urllib.request.urlopen(f"{tempo}/api/traces/{trace_id}", timeout=15) as response:
+            trace = json.load(response)
+    except OSError:
+        continue
+
+    names = set()
+
+    for batch in trace.get("batches", []):
+        for attribute in batch.get("resource", {}).get("attributes", []):
+            if attribute.get("key") == "service.name":
+                names.add(attribute["value"]["stringValue"])
+
+    if names:
+        services_by_trace[trace_id] = sorted(names)
+
+wanted = {"shop-gateway", "shop-bff-web", "shop-core", "shop-payment"}
+matching = [trace for trace, names in services_by_trace.items() if wanted.issubset(names)]
+
+print("traces=%d matching=%d" % (len(services_by_trace), len(matching)))
+
+for trace, names in list(services_by_trace.items())[:6]:
+    print("  %s: %s" % (trace, ",".join(names)))
+
+if matching:
+    print("match=%s" % matching[0])
+
+raise SystemExit(0 if matching else 1)
+PY
+)
+if [[ $? -eq 0 ]]; then
+    ok "a checkout trace spans gateway, bff-web, core and payment ($(printf '%s' "$trace_report" | head -1))"
+else
+    bad "no trace spans all four services"
+    printf '%s\n' "$trace_report" | sed 's/^/      /' >&2
+fi
+
+printf 'logs carry the trace id\n'
+# The id the trace probe just matched, so this is the correlation Grafana draws and not a proxy for it.
+trace_id=$(printf '%s\n' "$trace_report" | sed -n 's/^match=//p' | head -1)
+log_filter="trace_id=$trace_id"
+[[ -n "$trace_id" ]] || log_filter="trace_id="
+now_ns=$(date +%s%N)
+start_ns=$((now_ns - 3600 * 1000000000))
+log_answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
+    --data-urlencode "query={service_name=\"shop-core\"} |= \"$log_filter\"" \
+    --data-urlencode 'limit=5' \
+    --data-urlencode "start=$start_ns" \
+    --data-urlencode "end=$now_ns" 2>/dev/null) || log_answer=""
+if printf '%s' "$log_answer" | python3 -c '
+import json, sys
+
+streams = json.load(sys.stdin)["data"]["result"]
+lines = [value for stream in streams for value in stream["values"]]
+raise SystemExit(0 if lines else 1)
+' 2>/dev/null; then
+    ok "Loki holds the shop-core lines of that trace ($log_filter)"
+else
+    bad "Loki holds no shop-core line for $log_filter"
+    printf '      %s\n' "$(printf '%s' "$log_answer" | cut -c1-300)" >&2
+fi
+
 if [[ $failures -ne 0 ]]; then
     printf '%d observability check(s) failed\n' "$failures" >&2
     exit 1

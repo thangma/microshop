@@ -12,6 +12,12 @@ scrape_configs:
     static_configs:
       - targets: ["otel-collector:8889"]
 
+  # Queue depth and dead-letter depth of the broker (docs/INFRA.md section 6), through the plugin
+  # `deploy/docker-compose.yml` enables.
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

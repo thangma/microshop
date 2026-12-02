@@ -76,9 +76,13 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?set RABBITMQ_DEFAULT_USER in deploy/.env}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS in deploy/.env}
       RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST:-shop}
+      # The management UI and the Prometheus exporter of docs/INFRA.md section 6; the image enables
+      # management by default, and setting this variable replaces that default rather than adding to it.
+      RABBITMQ_PLUGINS: rabbitmq_management,rabbitmq_prometheus
     ports:
       - "5672:5672"
       - "15672:15672"
+      - "15692:15692"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
