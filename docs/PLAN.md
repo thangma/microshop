@@ -126,11 +126,11 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 8 - Storefront (Next.js, minimal)
 
-- [ ] **P8.1 Storefront app.** `web/storefront` with Auth.js using Keycloak client `shop-web` (PKCE), pages: home, product detail with recommendations, search, cart, checkout with order status polling, orders list. Talks only to the gateway.
+- [x] **P8.1 Storefront app.** `web/storefront` with Auth.js using Keycloak client `shop-web` (PKCE), pages: home, product detail with recommendations, search, cart, checkout with order status polling, orders list. Talks only to the gateway.
   Verify: `npm run build` and `npm run lint` pass.
-- [ ] **P8.2 Browser E2E.** One Playwright test: log in as alice, add product, checkout, see order `Confirmed`.
+- [x] **P8.2 Browser E2E.** One Playwright test: log in as alice, add product, checkout, see order `Confirmed`.
   Verify: Playwright run passes against the full stack.
-- [ ] **P8.3 Compose.** `storefront` service in profile `apps`.
+- [x] **P8.3 Compose.** `storefront` service in profile `apps`.
   Verify: `http://localhost:3000` returns 200 in full mode.
 
 **Gate 8:** `./scripts/verify.sh --phase 8` green.
