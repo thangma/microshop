@@ -23,21 +23,34 @@ POLL_INTERVAL="${POLL_INTERVAL:-1}"
 
 step=0
 
+# rabbit_summary: one line per queue, ready / unacknowledged / consumers. A checkout that stays
+# Pending is almost always a message nobody consumes, and the queue depths say which one.
+rabbit_summary() {
+    local env_file="$ROOT/deploy/.env" user pass
+    [[ -f "$env_file" ]] || return 0
+    user=$(sed -n 's/^RABBITMQ_DEFAULT_USER=//p' "$env_file" | tail -1)
+    pass=$(sed -n 's/^RABBITMQ_DEFAULT_PASS=//p' "$env_file" | tail -1)
+    [[ -n "$user" && -n "$pass" ]] || return 0
+    curl -fsS -m 5 -u "$user:$pass" 'http://localhost:15672/api/queues/%2Fshop' 2>/dev/null |
+        python3 -c 'import json, sys
+for q in json.load(sys.stdin):
+    print("queue %s ready=%d unacked=%d consumers=%d" % (
+        q["name"], q["messages_ready"], q["messages_unacknowledged"], q["consumers"]))' 2>/dev/null || true
+}
+
 # dump_logs: when smoke runs inside Gate B the containers are on this machine, and their last
 # complaints are the only evidence a reviewer gets. Written to stdout on purpose: Gate B captures
-# stdout into .verify/b8.log, and a check that fails without a reason costs a whole run.
+# stdout into .verify/b8.log.
 dump_logs() {
+    rabbit_summary
     command -v docker >/dev/null 2>&1 || return 0
     [[ -f "$ROOT/deploy/docker-compose.yml" ]] || return 0
     local env_file=()
     [[ -f "$ROOT/deploy/.env" ]] && env_file=(--env-file "$ROOT/deploy/.env")
     local -a compose=(docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml")
-    "${compose[@]}" ps --format '{{.Service}} {{.State}} {{.Status}}' 2>&1 | head -10
     local service
-    for service in core payment gateway; do
-        printf -- '-- %s\n' "$service"
-        "${compose[@]}" logs --no-color --tail=40 "$service" 2>&1 |
-            grep -iE 'error|fail|exception|refused|denied|dead' | tail -6
+    for service in payment core; do
+        "${compose[@]}" logs --no-color --tail=25 "$service" 2>&1 | tail -3
     done
 }
 
