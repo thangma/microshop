@@ -133,6 +133,28 @@ json_array_length() {
     fi
 }
 
+# poll_cart <token> <expected item count> <what>: polls GET /bff/web/cart until it holds that many
+# items, and leaves the answer in POLLED_CART. The cart reacts to `OrderConfirmed` and
+# `OrderCancelled` asynchronously, so reading it right after the order changed its status is a race
+# the first phase-6 gate lost (docs/QUESTIONS.md Q26).
+POLLED_CART=""
+poll_cart() {
+    local token=$1 expected=$2 what=$3
+    local deadline=$((SECONDS + POLL_SECONDS)) answer status count
+    while ((SECONDS < deadline)); do
+        answer=$(api "$token" GET "$GATEWAY_URL/bff/web/cart")
+        status=$(status_of "$answer")
+        [[ $status == 200 ]] || fail "$what: GET /bff/web/cart answered $status - $(body_of "$answer")"
+        count=$(body_of "$answer" | json_length '.items')
+        if [[ $count == "$expected" ]]; then
+            POLLED_CART=$(body_of "$answer")
+            return 0
+        fi
+        sleep "$POLL_INTERVAL"
+    done
+    fail "$what: the cart holds $count item(s) after $POLL_SECONDS s, expected $expected - $(body_of "$answer")"
+}
+
 status_of() { printf '%s' "${1%%$'\t'*}"; }
 body_of() { printf '%s' "${1#*$'\t'}"; }
 
@@ -278,10 +300,7 @@ order=$POLLED_ORDER
 [[ $(printf '%s' "$order" | json '.cancelReason') == '' ]] || fail "a confirmed order carries a cancel reason: $order"
 pass 'the order reached Confirmed'
 
-cart=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/cart")
-expect_status "$cart" 200 'alice reads the cart after checkout'
-items=$(body_of "$cart" | json_length '.items')
-[[ $items == 0 ]] || fail "the cart is not empty after a confirmed order: $(body_of "$cart")"
+poll_cart "$ALICE_TOKEN" 0 'after a confirmed order'
 pass 'the cart is empty after the order was confirmed'
 
 product=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products/$product_id")
@@ -321,10 +340,7 @@ on_hand_fail=$(body_of "$product_fail_after" | json '.product.onHand')
 [[ $on_hand_fail == 10 ]] || fail "the stock was not restored: onHand is $on_hand_fail, expected 10"
 pass 'the stock went back to its previous value'
 
-cart_reopened=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/cart")
-expect_status "$cart_reopened" 200 'alice reads the cart after a cancellation'
-items_reopened=$(body_of "$cart_reopened" | json_length '.items')
-[[ $items_reopened == 1 ]] || fail "the cart was not reopened after the cancellation: $(body_of "$cart_reopened")"
+poll_cart "$ALICE_TOKEN" 1 'after a cancelled order'
 pass 'the cart was reopened with the item back'
 
 # 5. restore the mock ----------------------------------------------------------------------

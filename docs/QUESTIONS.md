@@ -240,3 +240,13 @@
 **Two failure modes are guarded where they happen.** `/api/embeddings` loads the model into memory on the first call after a restart, so the named client's timeout is `Ollama__TimeoutSeconds` (120 s), not the 15 s the OpenSearch client uses. And the vector column is created with the configured width, so a model change without a matching `Embeddings__Dimensions` would otherwise fail inside PostgreSQL with a cast error that names neither number; `OllamaEmbeddingProvider` compares the length the model returned with the configured width and throws naming both.
 
 **Consequence.** The width is baked into `reco.product_vectors` (`CREATE TABLE IF NOT EXISTS` will not alter it), so switching model or provider on a volume that already holds vectors needs `docker compose ... down -v`, exactly like the grant change of Q20. The manual note in PROGRESS records the real-model path, which no automated test covers.
+
+## Q26 - The smoke test polls the cart instead of reading it once (P6.3)
+
+**Decision.** After the order reaches `Confirmed`, and again after `Cancelled`, `scripts/smoke.sh` polls `GET /bff/web/cart` until it holds the expected number of items (`poll_cart`), instead of reading it once and asserting.
+
+**Alternatives.** Reading the cart immediately: that is what the script did, and the first full phase-6 stack lost the race - the order carried `Confirmed` while the cart was still `CheckingOut` with its two items. Waiting on the broker instead (an inbox row, a queue depth) would test the transport, not what a customer sees.
+
+**Reason.** `OrderConfirmed` and `OrderCancelled` reach Cart through the broker, and the order's own status is written by Ordering before that message is consumed anywhere. A confirmed order and a cleared cart are therefore *eventually* consistent, not atomically consistent, and the window is wider the busier the stack is - the phase-6 stack runs OpenSearch, Ollama holding a model and two more services on four cores, which is exactly when the assertion fired. Nothing in the design claims the two happen together, so the test must not require it.
+
+**Consequence.** Every cross-service assertion in the smoke script now has a deadline and a reason: the order (as before), the search hit (10 s per S8), the neighbours (60 s, they need an embedding) and the cart (`POLL_SECONDS`, 90 s). The failure message keeps the last body it saw, so a timeout still says what the cart actually contained.

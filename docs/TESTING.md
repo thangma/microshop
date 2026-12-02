@@ -102,6 +102,8 @@ Use short polling with a timeout (for example 20 s, 250 ms interval), never fixe
 5. S8 through the gateway: the created product is answerable from `GET /bff/web/search?q=` within 10 s, a similar product is created, and `GET /bff/web/products/{id}` lists at least one neighbour that is not the product itself (60 s, because the neighbour needs an embedding).
 6. Print each step with PASS/FAIL, exit non-zero on first failure, restore mock mode in a trap.
 
+A cross-service fact is *eventually* true, so every step that observes one polls with a deadline: the order (90 s), the search hit (10 s), the neighbours (60 s) and the cart (90 s, because the cart clears or reopens when it consumes `OrderConfirmed`/`OrderCancelled`, not when the order row changes) - `docs/QUESTIONS.md` Q26.
+
 `tests/Shop.E2E` holds the same three scenarios as xUnit facts (S1, S2, S9) for a reader who would rather
 debug them in an IDE: `dotnet test tests/Shop.E2E` against the same running stack (`SHOP_E2E_GATEWAY`,
 `SHOP_E2E_PAYMENT`, `SHOP_E2E_KEYCLOAK` override the `localhost` defaults). They carry
