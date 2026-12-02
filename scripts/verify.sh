@@ -379,6 +379,14 @@ else
     else
         skip_step B "B9 observability" "the obs profile arrives in Phase 7"
     fi
+
+    if [[ "$PHASE" -ge 8 ]]; then
+        # B10 is a browser, not curl: the storefront is only proved by using it the way a customer
+        # does - Keycloak's own login form, the cart, the checkout, and the order that settles.
+        run_step B b-storefront "B10 storefront end-to-end (alice buys a coffee)" -- ./scripts/check-storefront-e2e.sh
+    else
+        skip_step B "B10 storefront end-to-end" "the storefront arrives in Phase 8"
+    fi
 fi
 
 # --- results -----------------------------------------------------------------------------
