@@ -78,6 +78,29 @@ CREATE SCHEMA IF NOT EXISTS wolverine_reco AUTHORIZATION reco_app;
 -- Module roles share the core messaging schema, nothing else.
 GRANT USAGE, CREATE ON SCHEMA wolverine_core TO catalog_app, cart_app, ordering_app;
 
+-- Sharing the schema is not enough: the saga, the outbox and the inbox live in wolverine_core and a
+-- handler writes them with the module's own connection, so without table rights every handler that
+-- returns a message dies at runtime - in a container only, because the integration tests connect as a
+-- superuser. That is how P5.5 first showed up: `catalog.reserve-stock` dead-lettered and the order sat
+-- in `Pending` (docs/PROGRESS.md, docs/QUESTIONS.md Q20).
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA wolverine_core
+    TO catalog_app, cart_app, ordering_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA wolverine_core
+    TO catalog_app, cart_app, ordering_app;
+
+-- Wolverine creates its tables on first start, long after this script has run, so the same rights have
+-- to apply to whatever appears later. Any of the four roles may be the one that creates them first.
+ALTER DEFAULT PRIVILEGES FOR ROLE core_app IN SCHEMA wolverine_core
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO catalog_app, cart_app, ordering_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE core_app IN SCHEMA wolverine_core
+    GRANT USAGE, SELECT ON SEQUENCES TO catalog_app, cart_app, ordering_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE catalog_app IN SCHEMA wolverine_core
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO core_app, cart_app, ordering_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE cart_app IN SCHEMA wolverine_core
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO core_app, catalog_app, ordering_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE ordering_app IN SCHEMA wolverine_core
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO core_app, catalog_app, cart_app;
+
 -- Nobody but an owner may create objects in the public schema.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 
