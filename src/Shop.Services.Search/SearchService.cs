@@ -77,7 +77,6 @@ public static class SearchService
         // a test host whose entry assembly knows nothing about Search.
         options.ApplicationAssembly = typeof(ProductIndexer).Assembly;
         options.Discovery.IncludeAssembly(typeof(ProductIndexer).Assembly);
-        options.Discovery.IncludeType<ProductIndexer>();
 
         // One queue for both product events, exactly like every other consumer of the exchange
         // (docs/ARCHITECTURE.md section 6.6).

@@ -41,6 +41,22 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
         response.Total.ShouldBeGreaterThan(0);
     }
 
+    // The queue test below needs the handler to be registered at all: this one asks Wolverine to run
+    // it in process, so a registration failure is one test, not a five-second mystery.
+    [Fact]
+    public async Task The_handler_is_registered_and_indexes_in_process()
+    {
+        var productId = Guid.CreateVersion7();
+        var message = new ProductUpserted(
+            productId, "SKU-S8-INVOKE", "Invoked Keyboard", "Called directly", "peripherals", 1000m, "VND", 1);
+
+        await fixture.Bus.InvokeAsync(message);
+
+        ProductSearchResponse response = await fixture.WaitForProductAsync(productId, "Invoked Keyboard", _budget);
+
+        response.Items.ShouldContain(hit => hit.ProductId == productId);
+    }
+
     [Fact]
     public async Task A_newer_version_replaces_the_document()
     {
