@@ -49,6 +49,13 @@ jobs:
       # free space is not enough, and the failure it produces is a dead runner rather than a red step
       # ("No space left on device" in the runner's own log). These directories are preinstalled
       # toolchains Gate B never uses.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/storefront/package-lock.json
+
       - name: Free disk space
         run: |
           sudo rm -rf /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
