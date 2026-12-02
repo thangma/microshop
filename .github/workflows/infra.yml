@@ -138,10 +138,10 @@ jobs:
           # is a missing row or an unconsumed message, and both are visible there.
           state=$(./scripts/stack-state.sh 2>&1 | tr '\n' '|' | cut -c1-900)
           [[ -n "$state" ]] && echo "::error title=stack state::$state"
-          for service in core payment gateway bff-web bff-mobile search reco opensearch ollama; do
+          for service in core payment gateway bff-web bff-mobile search reco opensearch ollama otel-collector tempo loki prometheus grafana; do
             # compose hides the services of a profile that is not enabled.
             message=$(docker compose -f deploy/docker-compose.yml \
-              --profile core --profile apps --profile search --profile ai \
+              --profile core --profile apps --profile search --profile ai --profile obs \
               logs --no-color --tail=400 "$service" 2>/dev/null |
               grep -iE 'error|fail|exception|refused|denied|dead-letter' |
               tail -6 | tr '\n' '|' | cut -c1-900)
@@ -154,9 +154,9 @@ jobs:
           [[ -n "$tail" ]] && echo "::error title=core tail::$tail"
           # The two services phase 6 adds: without these a recommendation or a search failure is a
           # blank annotation.
-          for service in search reco; do
+          for service in search reco otel-collector tempo loki prometheus grafana; do
             message=$(docker compose -f deploy/docker-compose.yml \
-              --profile core --profile apps --profile search --profile ai \
+              --profile core --profile apps --profile search --profile ai --profile obs \
               logs --no-color --tail=300 "$service" 2>/dev/null | tail -8 | tr '\n' '|' | cut -c1-900)
             [[ -n "$message" ]] && echo "::error title=tail $service::$message"
           done
@@ -182,4 +182,4 @@ jobs:
         if: always()
         run: |
           docker compose -f deploy/docker-compose.yml \
-            --profile core --profile apps --profile search --profile ai down -v || true
+            --profile core --profile apps --profile search --profile ai --profile obs down -v || true

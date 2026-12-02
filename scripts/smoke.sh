@@ -54,7 +54,7 @@ dump_logs() {
     [[ -f "$ROOT/deploy/.env" ]] && env_file=(--env-file "$ROOT/deploy/.env")
     # compose hides a service that is not in an enabled profile, and `logs` is no exception.
     local -a compose=(docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml"
-        --profile core --profile apps --profile search --profile ai)
+        --profile core --profile apps --profile search --profile ai --profile obs)
     local service
     for service in payment core; do
         "${compose[@]}" logs --no-color --tail=25 "$service" 2>&1 | tail -3

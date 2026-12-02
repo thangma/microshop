@@ -1,0 +1,15 @@
+# Dashboard provider (docs/INFRA.md section 6): every JSON file in ../../dashboards is loaded at start,
+# under the `Shop` folder, and reloaded when the file changes.
+apiVersion: 1
+
+providers:
+  - name: shop
+    orgId: 1
+    folder: Shop
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false

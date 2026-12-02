@@ -356,9 +356,11 @@ else
     fi
 
     if [[ "$PHASE" -ge 7 ]]; then
-        B_FAILS+=("B9 Tempo trace check is not implemented yet (Phase 7)")
-        STEPS+=("B||fail|B9 Tempo trace check is not implemented yet (Phase 7)")
-        printf '\n== [gate B] B9 Tempo trace\n   FAIL  implement this check in Phase 7; it must not be skipped silently\n'
+        # B9 runs after the smoke test on purpose: traces and metrics only exist once something has
+        # been asked of the stack.
+        run_step B b-obs "B9 observability: collector, backends, datasources, traces and logs" -- ./scripts/check-observability.sh
+    else
+        skip_step B "B9 observability" "the obs profile arrives in Phase 7"
     fi
 fi
 
