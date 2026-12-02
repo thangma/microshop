@@ -12,11 +12,18 @@ namespace Shop.Services.Recommendation.Tests;
 /// endpoint reports separately.
 /// </summary>
 [Collection(RecommendationApiGroup.Name)]
-public sealed class PurchaseSignalTests
+public sealed class PurchaseSignalTests : IAsyncLifetime
 {
     private readonly RecommendationApiFixture _fixture;
 
     public PurchaseSignalTests(RecommendationApiFixture fixture) => _fixture = fixture;
+
+    /// <summary>One host for the whole collection, so each fact starts from empty tables.</summary>
+    /// <returns>A task that completes when the tables are empty.</returns>
+    public Task InitializeAsync() => _fixture.ResetAsync();
+
+    /// <inheritdoc />
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task S8_A_confirmed_order_counts_its_units()

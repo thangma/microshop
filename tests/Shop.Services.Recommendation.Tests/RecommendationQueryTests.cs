@@ -13,11 +13,18 @@ namespace Shop.Services.Recommendation.Tests;
 /// judgement about a model (docs/QUESTIONS.md Q25).
 /// </summary>
 [Collection(RecommendationApiGroup.Name)]
-public sealed class RecommendationQueryTests
+public sealed class RecommendationQueryTests : IAsyncLifetime
 {
     private readonly RecommendationApiFixture _fixture;
 
     public RecommendationQueryTests(RecommendationApiFixture fixture) => _fixture = fixture;
+
+    /// <summary>One host for the whole collection, so each fact starts from empty tables.</summary>
+    /// <returns>A task that completes when the tables are empty.</returns>
+    public Task InitializeAsync() => _fixture.ResetAsync();
+
+    /// <inheritdoc />
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task S8_A_published_product_is_recommended_to_its_neighbours()

@@ -198,6 +198,17 @@ public sealed class RecommendationApiFixture : IAsyncLifetime, IDisposable
             $"the neighbours of {productId} were not ready within {budget.TotalSeconds} s; last: {last.Status} with {last.Body?.Items.Count ?? 0} item(s); expected: {string.Join(",", expected ?? [])}; log: {_log.Tail(6)}"));
     }
 
+    /// <summary>Takes the vectors and the counters back to empty, so one fact sees only its own products.</summary>
+    /// <returns>A task that completes when the tables are empty.</returns>
+    internal async Task ResetAsync()
+    {
+        await using NpgsqlConnection connection = new(_connectionString);
+        await connection.OpenAsync();
+
+        await using NpgsqlCommand truncate = new("TRUNCATE reco.product_vectors, reco.product_purchases", connection);
+        await truncate.ExecuteNonQueryAsync();
+    }
+
     /// <summary>Waits until a scalar query returns <paramref name="expected"/>.</summary>
     /// <param name="sql">The query, with an <c>@product_id</c> parameter.</param>
     /// <param name="productId">The product to ask about.</param>
