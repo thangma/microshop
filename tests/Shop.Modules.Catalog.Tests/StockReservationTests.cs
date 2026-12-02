@@ -2,12 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Shop.BuildingBlocks.Messaging;
 using Shop.Messages.Catalog;
 using Shop.Messages.Ordering;
+using Shop.Modules.Catalog.Caching;
 using Shop.Modules.Catalog.Contracts;
 using Shop.Modules.Catalog.Data;
+using Shop.Modules.Catalog.Handlers;
 using Shouldly;
 using Xunit;
 
@@ -173,6 +176,40 @@ public sealed class StockReservationTests(CatalogApiFixture fixture)
         await fixture.Bus.InvokeAsync(confirmed);
 
         (await OnHandAsync(product.Id)).ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task OrderConfirmed_TwoDeliveriesAtOnce_SpendTheUnitsOnce()
+    {
+        ProductDto product = await CreateProductAsync(onHand: 5);
+        var orderId = Guid.CreateVersion7();
+
+        await fixture.Bus.InvokeAsync(new ReserveStock(orderId, [new StockLine(product.Id, 2)]));
+
+        OrderConfirmed confirmed = new(orderId, "alice", [new OrderedLine(product.Id, 2)]);
+
+        // Two connections and two transactions, the way a redelivery that overlapped the first
+        // delivery runs. Both read the hold before either committed, and without the row lock both
+        // take two units off hand - the phase-6 gate saw exactly that: one confirmed order of two,
+        // `on_hand` short by four (docs/QUESTIONS.md Q27).
+        await Task.WhenAll(SpendAsync(confirmed), SpendAsync(confirmed))
+            .WaitAsync(TimeSpan.FromSeconds(30));
+
+        (await OnHandAsync(product.Id)).ShouldBe(3);
+        (await RowsAsync(orderId, "Committed")).ShouldBe(1);
+    }
+
+    private async Task SpendAsync(OrderConfirmed message)
+    {
+        using IServiceScope scope = fixture.Services.CreateScope();
+        CatalogDbContext db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+        IProductCache cache = scope.ServiceProvider.GetRequiredService<IProductCache>();
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync();
+
+        await StockReservationHandler.Handle(message, db, cache);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     private async Task<RabbitQueue> OpenQueueAsync<TMessage>(string suffix) =>
