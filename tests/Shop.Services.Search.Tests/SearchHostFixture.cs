@@ -6,6 +6,7 @@ using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using JasperFx;
+using Npgsql;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -50,6 +51,8 @@ public abstract class SearchHostFixture : IAsyncLifetime
     private IHost? _publisher;
 
     private string? _managementUrl;
+
+    private string? _postgresConnectionString;
 
     private string? _managementAuthorization;
 
@@ -139,6 +142,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
 
         Bus = await StartPublisherAsync(settings);
 
+        _postgresConnectionString = _postgres.GetConnectionString();
         _managementUrl = FormattableString.Invariant(
             $"http://{_rabbitmq.Hostname}:{_rabbitmq.GetMappedPublicPort(15672)}");
         _managementAuthorization = Convert.ToBase64String(
@@ -256,6 +260,14 @@ public abstract class SearchHostFixture : IAsyncLifetime
                 $"{queue}: ready={parsed.RootElement.GetProperty("messages_ready").GetInt32()} unacked={parsed.RootElement.GetProperty("messages_unacknowledged").GetInt32()} consumers={parsed.RootElement.GetProperty("consumers").GetInt32()}; "));
         }
 
+        text.Append(await BindingsAsync(management));
+        text.Append(await CountAsync(
+            "select count(*) from wolverine_search.wolverine_incoming_envelopes",
+            "inbox"));
+        text.Append(await CountAsync(
+            "select count(*) from wolverine_publisher.wolverine_outgoing_envelopes",
+            "publisher outbox"));
+
         return text.ToString();
     }
 
@@ -282,6 +294,57 @@ public abstract class SearchHostFixture : IAsyncLifetime
 
         throw new InvalidOperationException(
             FormattableString.Invariant($"product {productId} was still in '{text}' after {timeout.TotalSeconds} s"));
+    }
+
+    private static async Task<string> BindingsAsync(HttpClient management)
+    {
+        try
+        {
+            using HttpResponseMessage response = await management.GetAsync("/api/exchanges/%2F/shop.events/bindings");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return FormattableString.Invariant($"bindings: HTTP {(int)response.StatusCode}; ");
+            }
+
+            using var parsed = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+            string keys = string.Join(
+                ",",
+                parsed.RootElement.EnumerateArray()
+                    .Select(binding => binding.TryGetProperty("routing_key", out JsonElement key) ? key.GetString() : null)
+                    .Where(key => key is not null));
+
+            return $"bindings: {keys}; ";
+        }
+        catch (HttpRequestException)
+        {
+            return "bindings: unreachable; ";
+        }
+    }
+
+    private async Task<string> CountAsync(string sql, string label)
+    {
+        if (_postgresConnectionString is null)
+        {
+            return $"{label}: no database; ";
+        }
+
+        try
+        {
+            await using NpgsqlConnection connection = new(_postgresConnectionString);
+            await connection.OpenAsync();
+
+            await using NpgsqlCommand command = new(sql, connection);
+
+            object? scalar = await command.ExecuteScalarAsync();
+
+            return FormattableString.Invariant($"{label}: {scalar}; ");
+        }
+        catch (NpgsqlException exception)
+        {
+            return $"{label}: {exception.Message}; ";
+        }
     }
 
     private async Task<IMessageBus> StartPublisherAsync(Dictionary<string, string?> settings)
