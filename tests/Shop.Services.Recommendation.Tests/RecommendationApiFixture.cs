@@ -50,6 +50,16 @@ public sealed class RecommendationApiFixture : IAsyncLifetime, IDisposable
             .Build();
         await _postgres.StartAsync();
 
+        // `deploy/postgres/init/01-init.sh` creates the extension as the superuser on the first boot of
+        // the stack; the throwaway database needs the same line before the service creates its tables.
+        await using (NpgsqlConnection bootstrap = new(_postgres.GetConnectionString()))
+        {
+            await bootstrap.OpenAsync();
+
+            await using NpgsqlCommand extension = new("CREATE EXTENSION IF NOT EXISTS vector", bootstrap);
+            await extension.ExecuteNonQueryAsync();
+        }
+
         _rabbitmq = new RabbitMqBuilder("rabbitmq:4.4.1-management")
             .WithPortBinding(15672, true)
             .Build();
