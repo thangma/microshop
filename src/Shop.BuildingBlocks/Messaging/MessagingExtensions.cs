@@ -25,7 +25,8 @@ public static class MessagingExtensions
     public static IServiceCollection AddShopMessaging(
         this IServiceCollection services,
         IConfiguration configuration,
-        Action<WolverineOptions>? configure = null)
+        Action<WolverineOptions>? configure = null,
+        bool entityFrameworkTransactions = true)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -68,8 +69,14 @@ public static class MessagingExtensions
             // One node per environment locally: no leader election traffic against the dev broker.
             options.Durability.Mode = DurabilityMode.Solo;
 
-            // A handler's state change and its outgoing messages commit together (CONVENTIONS 5).
-            options.UseEntityFrameworkCoreTransactions();
+            // A handler's state change and its outgoing messages commit together (CONVENTIONS 5). A
+            // service that has no DbContext at all - Search, whose only state is an index - cannot use
+            // the middleware: Wolverine refuses to build a handler chain for a handler without one, and
+            // reports the message type as unhandled instead of failing loudly (docs/QUESTIONS.md Q23).
+            if (entityFrameworkTransactions)
+            {
+                options.UseEntityFrameworkCoreTransactions();
+            }
 
             // One chain, one transaction and one error policy per handler type. The 6.x default folds
             // every handler of a message into one logical handler, which cannot hold a saga and a plain

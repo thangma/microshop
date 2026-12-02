@@ -10,7 +10,8 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Services
     .AddShopTelemetry(builder.Configuration, "search")
     .AddShopAuth(builder.Configuration)
-    .AddShopMessaging(builder.Configuration, SearchService.ConfigureMessaging)
+    // No DbContext: the index is the only state, so the EF transaction middleware stays off (Q23).
+    .AddShopMessaging(builder.Configuration, SearchService.ConfigureMessaging, entityFrameworkTransactions: false)
     .AddShopProblemDetails()
     .AddShopHealth()
     .AddSearchService(builder.Configuration);

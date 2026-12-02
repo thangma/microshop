@@ -83,7 +83,11 @@ internal sealed class TestLogCollector : ILoggerProvider
                 return;
             }
 
-            lines.Enqueue($"{logLevel} {category}: {formatter(state, exception)}");
+            string text = formatter(state, exception);
+
+            lines.Enqueue(exception is null
+                ? $"{logLevel} {category}: {text}"
+                : $"{logLevel} {category}: {text} -- {exception.Message}");
 
             while (lines.Count > _capacity)
             {
