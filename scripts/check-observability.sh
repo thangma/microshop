@@ -45,35 +45,28 @@ GRAFANA_USER=${GRAFANA_USER:-admin}
 GRAFANA_PASSWORD=$(dev_env_value GRAFANA_ADMIN_PASSWORD)
 [[ -n "$GRAFANA_PASSWORD" ]] || { printf 'FAIL  GRAFANA_ADMIN_PASSWORD is not set\n' >&2; exit 1; }
 
-# expect_body <description> <url>: the endpoint answers 2xx, whatever the body says.
-expect_body() {
-    local description=$1 url=$2
-    if curl -fsS -m 10 "$url" >/tmp/obs-check.out 2>&1; then
-        ok "$description"
-    else
-        bad "$description"
-        sed 's/^/      /' /tmp/obs-check.out | head -3
-    fi
-}
-
-# expect_contains <description> <url> <text>: the body contains the text.
-expect_contains() {
-    local description=$1 url=$2 text=$3
-    if curl -fsS -m 10 "$url" 2>/dev/null | grep -q "$text"; then
-        ok "$description"
-    else
-        bad "$description"
-        printf '      the answer did not contain %s\n' "$text" >&2
-    fi
+# wait_for_contains <description> <url> <text> [seconds]: the body eventually contains the text.
+# Tempo answers /ready with 503 while its ingester warms up and Grafana needs a few seconds after
+# its migration, so one shot at each would make B9 a race against the machine it is testing.
+wait_for_contains() {
+    local description=$1 url=$2 text=$3 budget=${4:-60} deadline=$((SECONDS + budget)) body=""
+    while (( SECONDS < deadline )); do
+        body=$(curl -fsS -m 10 "$url" 2>/dev/null) && grep -q "$text" <<<"$body" && { ok "$description"; return 0; }
+        sleep 2
+    done
+    bad "$description"
+    printf '      the answer did not contain %s after %ss\n' "$text" "$budget" >&2
+    printf '      %s\n' "$(printf '%s' "$body" | cut -c1-300)" >&2
+    return 1
 }
 
 printf 'observability pipeline (profile obs)\n'
 
-expect_body "the collector's Prometheus endpoint answers" "http://localhost:8889/metrics"
-expect_contains "Tempo reports ready" "$TEMPO_URL/ready" "ready"
-expect_contains "Loki reports ready" "$LOKI_URL/ready" "ready"
-expect_contains "Prometheus reports ready" "$PROMETHEUS_URL/-/ready" "Ready"
-expect_contains "Grafana reports its health" "$GRAFANA_URL/api/health" '"database"[[:space:]]*:[[:space:]]*"ok"'
+wait_for_contains "the collector's Prometheus endpoint answers" "http://localhost:8889/metrics" "otelcol" 60
+wait_for_contains "Tempo reports ready" "$TEMPO_URL/ready" "ready" 60
+wait_for_contains "Loki reports ready" "$LOKI_URL/ready" "ready" 60
+wait_for_contains "Prometheus reports ready" "$PROMETHEUS_URL/-/ready" "Ready" 60
+wait_for_contains "Grafana reports its health" "$GRAFANA_URL/api/health" '"database"[[:space:]]*:[[:space:]]*"ok"' 90
 
 # The datasources are files (deploy/grafana/provisioning), and Grafana tries each one itself: its
 # own `health` answer is the assertion, not a curl from here.
@@ -109,6 +102,33 @@ import json, sys
 for target in json.load(sys.stdin)["data"]["activeTargets"]:
     print("%s\t%s" % (target["labels"].get("job", "?"), target["health"]))
 ')
+fi
+
+# --- the provisioned dashboards, P7.3 ----------------------------------------------------------
+#
+# A dashboard that is not in the API is not provisioned, and a panel whose metric does not exist
+# renders "No data" forever without anyone noticing. Both are checked here: the two dashboards by
+# title, and the outbox metric by name.
+printf 'grafana dashboards\n'
+search=$(curl -fsS -m 10 -u "$GRAFANA_USER:$GRAFANA_PASSWORD" \
+    "$GRAFANA_URL/api/search?type=dash-db" 2>/dev/null) || search=""
+for title in "Shop - request rate, errors and duration" "Shop - outbox, queues and dead letters"; do
+    if printf '%s' "$search" | grep -qF "\"title\":\"$title\""; then
+        ok "the dashboard '$title' is provisioned"
+    else
+        bad "the dashboard '$title' is missing"
+        printf '      %s\n' "$(printf '%s' "$search" | cut -c1-300)" >&2
+    fi
+done
+
+printf 'the messaging panels have data\n'
+outbox=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
+    --data-urlencode 'query=count(shop_messaging_outbox_pending)' 2>/dev/null) || outbox=""
+if printf '%s' "$outbox" | grep -q '"value":\["'; then
+    ok "the outbox backlog gauge is scraped from postgres-exporter"
+else
+    bad "the outbox backlog gauge is missing (deploy/postgres-exporter/queries.yaml)"
+    printf '      %s\n' "$(printf '%s' "$outbox" | cut -c1-300)" >&2
 fi
 
 # --- instrumentation, P7.2 ---------------------------------------------------------------------

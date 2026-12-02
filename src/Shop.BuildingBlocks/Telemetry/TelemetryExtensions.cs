@@ -84,17 +84,21 @@ public static class TelemetryExtensions
 
         // Logs go the same way as traces and metrics, so one trace_id ties a request to the log lines
         // of every service that handled it; the collector copies the id into the body for Loki
-        // (docs/INFRA.md section 6).
-        services.AddLogging(logging => logging.AddOpenTelemetry(options =>
-        {
-            options.IncludeFormattedMessage = true;
-            options.IncludeScopes = true;
-
-            if (telemetry.Enabled && telemetry.Endpoint is not null)
+        // (docs/INFRA.md section 6). `WithLogging` is the supported door in OpenTelemetry 1.21: the
+        // `ILoggingBuilder.AddOpenTelemetry` overload this used to call is no longer the public shape
+        // (docs/PROGRESS.md P7.2), and it registers the same provider.
+        openTelemetry.WithLogging(
+            configureBuilder: null,
+            configureOptions: options =>
             {
-                options.AddOtlpExporter(exporter => exporter.Endpoint = new Uri(telemetry.Endpoint));
-            }
-        }));
+                options.IncludeFormattedMessage = true;
+                options.IncludeScopes = true;
+
+                if (telemetry.Enabled && telemetry.Endpoint is not null)
+                {
+                    options.AddOtlpExporter(exporter => exporter.Endpoint = new Uri(telemetry.Endpoint));
+                }
+            });
 
         return services;
     }
