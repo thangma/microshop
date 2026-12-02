@@ -66,6 +66,8 @@ public sealed class E2EFixture : IAsyncLifetime
         object? body = null,
         params (string Name, string Value)[] headers)
     {
+        ArgumentNullException.ThrowIfNull(headers);
+
         using var request = new HttpRequestMessage(method, path);
 
         if (token is not null)
@@ -100,9 +102,7 @@ public sealed class E2EFixture : IAsyncLifetime
     /// <returns>The new product id.</returns>
     public async Task<Guid> CreateProductAsync(decimal price, int onHand)
     {
-        string sku = string.Create(
-            CultureInfo.InvariantCulture,
-            $"E2E-{DateTime.UtcNow:HHmmss}-{Random.Shared.Next(1000, 9999)}");
+        string sku = NewSku();
 
         (HttpResponseMessage response, JsonDocument? body) = await SendAsync(
             HttpMethod.Post,
@@ -286,6 +286,10 @@ public sealed class E2EFixture : IAsyncLifetime
                 $"{what} answered {(int)response.StatusCode}, expected {(int)expected}");
         }
     }
+
+    private static string NewSku() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"E2E-{DateTime.UtcNow:HHmmss}-{Random.Shared.Next(1000, 9999)}");
 
     private static Uri Address(string variable, string fallback)
     {
