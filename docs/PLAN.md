@@ -104,7 +104,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: integration test with OpenSearch container: S8 search part (within 5 s).
 - [x] **P6.2 Recommendation service.** `IEmbeddingProvider` with `ollama` and deterministic `fake` implementations, pgvector storage, consume product and `OrderConfirmed` events, similarity endpoint.
   Verify: integration tests with the `fake` provider; manual note in PROGRESS for the Ollama path.
-- [ ] **P6.3 Compose profiles `search` and `ai`.** Including Ollama model pull step and `vm.max_map_count` note.
+- [x] **P6.3 Compose profiles `search` and `ai`.** Including Ollama model pull step and `vm.max_map_count` note.
   Verify: `up --wait` with `--profile search --profile ai` succeeds; S8 passes through the gateway.
 
 **Gate 6:** `./scripts/verify.sh --phase 6` green.
