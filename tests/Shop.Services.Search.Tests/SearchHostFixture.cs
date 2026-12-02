@@ -24,6 +24,9 @@ using Wolverine.Postgresql;
 using Wolverine.RabbitMQ;
 using Xunit;
 
+// Two fixtures, three containers each: running them side by side starves the other suites of memory.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
 namespace Shop.Services.Search.Tests;
 
 /// <summary>
@@ -257,7 +260,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
             using var parsed = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
             text.Append(FormattableString.Invariant(
-                $"{queue}: ready={parsed.RootElement.GetProperty("messages_ready").GetInt32()} unacked={parsed.RootElement.GetProperty("messages_unacknowledged").GetInt32()} consumers={parsed.RootElement.GetProperty("consumers").GetInt32()}; "));
+                $"{queue}: ready={parsed.RootElement.GetProperty("messages_ready").GetInt32()} unacked={parsed.RootElement.GetProperty("messages_unacknowledged").GetInt32()} consumers={parsed.RootElement.GetProperty("consumers").GetInt32()} stats={Stats(parsed.RootElement)}; "));
         }
 
         text.Append(await BindingsAsync(management));
@@ -295,6 +298,17 @@ public abstract class SearchHostFixture : IAsyncLifetime
         throw new InvalidOperationException(
             FormattableString.Invariant($"product {productId} was still in '{text}' after {timeout.TotalSeconds} s"));
     }
+
+    // The counters say whether a message reached the queue at all, which a depth of zero cannot.
+    private static string Stats(JsonElement element) =>
+        element.TryGetProperty("message_stats", out JsonElement stats)
+            ? string.Join(
+                "/",
+                new[] { "publish", "deliver_get", "ack" }
+                    .Select(key => stats.TryGetProperty(key, out JsonElement value)
+                        ? FormattableString.Invariant($"{key}={value.GetInt64()}")
+                        : FormattableString.Invariant($"{key}=0")))
+            : "none";
 
     private static async Task<string> BindingsAsync(HttpClient management)
     {
