@@ -44,8 +44,8 @@ public sealed class RecommendationQueryTests
         answer.Items[0].Price.ShouldBe(9.99m);
         answer.Items[0].Currency.ShouldBe("EUR");
         answer.Items[0].Score.ShouldBeInRange(0.5, 1.0);
-        answer.Items.Any(item => item.ProductId == keyboardId).ShouldBeFalse();
-        answer.Items.Last().ProductId.ShouldBe(gardenId);
+        answer.Items.ShouldNotContain(item => item.ProductId == keyboardId);
+        answer.Items[^1].ProductId.ShouldBe(gardenId);
     }
 
     [Fact]

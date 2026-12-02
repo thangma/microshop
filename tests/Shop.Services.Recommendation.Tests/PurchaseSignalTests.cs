@@ -1,5 +1,6 @@
 using Shop.Messages.Catalog;
 using Shop.Messages.Ordering;
+using Shop.Services.Recommendation.Contracts;
 using Shouldly;
 using Xunit;
 

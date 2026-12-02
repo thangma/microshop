@@ -29,7 +29,7 @@ public sealed class FakeEmbeddingProvider : IEmbeddingProvider
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        float[] vector = new float[_dimensions];
+        var vector = new float[_dimensions];
 
         // Each word contributes to its own hashed bucket, so shared words pull two texts together and
         // the result stays stable across processes and runs.
@@ -39,7 +39,7 @@ public sealed class FakeEmbeddingProvider : IEmbeddingProvider
         {
             string normalised = word.ToLowerInvariant();
             byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(normalised));
-            int bucket = (int)(BinaryPrimitives.ReadUInt32LittleEndian(digest) % (uint)_dimensions);
+            var bucket = (int)(BinaryPrimitives.ReadUInt32LittleEndian(digest) % (uint)_dimensions);
 
             vector[bucket] += BinaryPrimitives.ReadUInt16LittleEndian(digest.AsSpan(4)) % 2 == 0 ? 1f : -1f;
         }

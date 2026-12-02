@@ -58,7 +58,7 @@ public sealed class OllamaEmbeddingProvider : IEmbeddingProvider
             throw new InvalidOperationException("Ollama answered without an 'embedding' property.");
         }
 
-        float[] vector = new float[embedding.GetArrayLength()];
+        var vector = new float[embedding.GetArrayLength()];
 
         for (int index = 0; index < vector.Length; index++)
         {
