@@ -166,67 +166,9 @@ else
 fi
 
 printf 'traces across the broker\n'
-trace_report=$(python3 - "$TEMPO_URL" <<'PY'
-import json
-import sys
-import time
-import urllib.parse
-import urllib.request
-
-tempo = sys.argv[1].rstrip("/")
-now = int(time.time())
-query = urllib.parse.urlencode({
-    "tags": "service.name=shop-gateway",
-    "limit": "20",
-    "start": str(now - 3600),
-    "end": str(now),
-})
-
-try:
-    with urllib.request.urlopen(f"{tempo}/api/search?{query}", timeout=15) as response:
-        found = json.load(response)
-except Exception as error:  # noqa: BLE001 - Tempo not answering is a failed check, not a crash
-    print("tempo did not answer: %s" % error)
-    raise SystemExit(1)
-
-services_by_trace = {}
-
-for entry in found.get("traces", []):
-    trace_id = entry.get("traceID")
-
-    if not trace_id:
-        continue
-
-    try:
-        with urllib.request.urlopen(f"{tempo}/api/traces/{trace_id}", timeout=15) as response:
-            trace = json.load(response)
-    except OSError:
-        continue
-
-    names = set()
-
-    for batch in trace.get("batches", []):
-        for attribute in batch.get("resource", {}).get("attributes", []):
-            if attribute.get("key") == "service.name":
-                names.add(attribute["value"]["stringValue"])
-
-    if names:
-        services_by_trace[trace_id] = sorted(names)
-
-wanted = {"shop-gateway", "shop-bff-web", "shop-core", "shop-payment"}
-matching = [trace for trace, names in services_by_trace.items() if wanted.issubset(names)]
-
-print("traces=%d matching=%d" % (len(services_by_trace), len(matching)))
-
-for trace, names in list(services_by_trace.items())[:6]:
-    print("  %s: %s" % (trace, ",".join(names)))
-
-if matching:
-    print("match=%s" % matching[0])
-
-raise SystemExit(0 if matching else 1)
-PY
-)
+# The probe lives in scripts/tempo-trace-report.py: it answers the same question but reports the
+# shape of what it found, because "no single trace" has several causes that need different fixes.
+trace_report=$(python3 scripts/tempo-trace-report.py "$TEMPO_URL" 2>&1)
 if [[ $? -eq 0 ]]; then
     ok "a checkout trace spans gateway, bff-web, core and payment ($(printf '%s' "$trace_report" | head -1))"
 else
