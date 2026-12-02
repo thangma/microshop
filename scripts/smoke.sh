@@ -35,7 +35,8 @@ rabbit_summary() {
         python3 -c 'import json, sys
 for q in json.load(sys.stdin):
     print("queue %s ready=%d unacked=%d consumers=%d" % (
-        q["name"], q["messages_ready"], q["messages_unacknowledged"], q["consumers"]))' 2>/dev/null || true
+        q["name"], q["messages_ready"], q["messages_unacknowledged"], q["consumers"]))' 2>/dev/null ||
+        printf 'rabbit: the management API did not answer\n'
 }
 
 # dump_logs: when smoke runs inside Gate B the containers are on this machine, and their last
@@ -47,7 +48,9 @@ dump_logs() {
     [[ -f "$ROOT/deploy/docker-compose.yml" ]] || return 0
     local env_file=()
     [[ -f "$ROOT/deploy/.env" ]] && env_file=(--env-file "$ROOT/deploy/.env")
-    local -a compose=(docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml")
+    # compose hides a service that is not in an enabled profile, and `logs` is no exception.
+    local -a compose=(docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml"
+        --profile core --profile apps --profile search --profile ai)
     local service
     for service in payment core; do
         "${compose[@]}" logs --no-color --tail=25 "$service" 2>&1 | tail -3
