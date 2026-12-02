@@ -102,7 +102,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 - [x] **P6.1 Search service.** Consume `ProductUpserted`/`ProductDeleted` (ignore stale `Version`), index into OpenSearch `products`, query endpoint, plus `Search__Backend=postgres` fallback using PostgreSQL full-text search.
   Verify: integration test with OpenSearch container: S8 search part (within 5 s).
-- [ ] **P6.2 Recommendation service.** `IEmbeddingProvider` with `ollama` and deterministic `fake` implementations, pgvector storage, consume product and `OrderConfirmed` events, similarity endpoint.
+- [x] **P6.2 Recommendation service.** `IEmbeddingProvider` with `ollama` and deterministic `fake` implementations, pgvector storage, consume product and `OrderConfirmed` events, similarity endpoint.
   Verify: integration tests with the `fake` provider; manual note in PROGRESS for the Ollama path.
 - [ ] **P6.3 Compose profiles `search` and `ai`.** Including Ollama model pull step and `vm.max_map_count` note.
   Verify: `up --wait` with `--profile search --profile ai` succeeds; S8 passes through the gateway.
