@@ -40,6 +40,10 @@ dev_env_value() {
     fi
 }
 
+# How long a readiness assertion may wait (B9 runs right after the stack comes up); the default is
+# what a cold profile needs, and a smaller value is only for exercising this script by hand.
+WAIT_SECONDS=${OBS_WAIT_SECONDS:-60}
+
 GRAFANA_USER=$(dev_env_value GRAFANA_ADMIN_USER)
 GRAFANA_USER=${GRAFANA_USER:-admin}
 GRAFANA_PASSWORD=$(dev_env_value GRAFANA_ADMIN_PASSWORD)
@@ -49,7 +53,8 @@ GRAFANA_PASSWORD=$(dev_env_value GRAFANA_ADMIN_PASSWORD)
 # Tempo answers /ready with 503 while its ingester warms up and Grafana needs a few seconds after
 # its migration, so one shot at each would make B9 a race against the machine it is testing.
 wait_for_contains() {
-    local description=$1 url=$2 text=$3 budget=${4:-60} deadline=$((SECONDS + budget)) body=""
+    local description=$1 url=$2 text=$3 budget=${4:-60}
+    local deadline=$((SECONDS + budget)) body=""
     while (( SECONDS < deadline )); do
         body=$(curl -fsS -m 10 "$url" 2>/dev/null) && grep -q "$text" <<<"$body" && { ok "$description"; return 0; }
         sleep 2
@@ -62,11 +67,11 @@ wait_for_contains() {
 
 printf 'observability pipeline (profile obs)\n'
 
-wait_for_contains "the collector's Prometheus endpoint answers" "http://localhost:8889/metrics" "otelcol" 60
-wait_for_contains "Tempo reports ready" "$TEMPO_URL/ready" "ready" 60
-wait_for_contains "Loki reports ready" "$LOKI_URL/ready" "ready" 60
-wait_for_contains "Prometheus reports ready" "$PROMETHEUS_URL/-/ready" "Ready" 60
-wait_for_contains "Grafana reports its health" "$GRAFANA_URL/api/health" '"database"[[:space:]]*:[[:space:]]*"ok"' 90
+wait_for_contains "the collector's Prometheus endpoint answers" "http://localhost:8889/metrics" "otelcol" "$WAIT_SECONDS"
+wait_for_contains "Tempo reports ready" "$TEMPO_URL/ready" "ready" "$WAIT_SECONDS"
+wait_for_contains "Loki reports ready" "$LOKI_URL/ready" "ready" "$WAIT_SECONDS"
+wait_for_contains "Prometheus reports ready" "$PROMETHEUS_URL/-/ready" "Ready" "$WAIT_SECONDS"
+wait_for_contains "Grafana reports its health" "$GRAFANA_URL/api/health" '"database"[[:space:]]*:[[:space:]]*"ok"' "$((WAIT_SECONDS + 30))"
 
 # The datasources are files (deploy/grafana/provisioning), and Grafana tries each one itself: its
 # own `health` answer is the assertion, not a curl from here.
@@ -163,8 +168,12 @@ query = urllib.parse.urlencode({
     "end": str(now),
 })
 
-with urllib.request.urlopen(f"{tempo}/api/search?{query}", timeout=15) as response:
-    found = json.load(response)
+try:
+    with urllib.request.urlopen(f"{tempo}/api/search?{query}", timeout=15) as response:
+        found = json.load(response)
+except Exception as error:  # noqa: BLE001 - Tempo not answering is a failed check, not a crash
+    print("tempo did not answer: %s" % error)
+    raise SystemExit(1)
 
 services_by_trace = {}
 
@@ -226,7 +235,11 @@ log_answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
 if printf '%s' "$log_answer" | python3 -c '
 import json, sys
 
-streams = json.load(sys.stdin)["data"]["result"]
+try:
+    streams = json.load(sys.stdin)["data"]["result"]
+except Exception:
+    raise SystemExit(1)
+
 lines = [value for stream in streams for value in stream["values"]]
 raise SystemExit(0 if lines else 1)
 ' 2>/dev/null; then
