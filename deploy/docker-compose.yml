@@ -185,12 +185,9 @@ services:
       - tempo-data:/var/tempo
     ports:
       - "3200:3200"
-    healthcheck:
-      test: ["CMD-SHELL", "(wget -qO- http://127.0.0.1:3200/ready || curl -fsS http://127.0.0.1:3200/ready) | grep -qi ready"]
-      interval: 15s
-      timeout: 10s
-      retries: 20
-      start_period: 20s
+    # No healthcheck: the Tempo image carries neither a shell nor `wget`/`curl`, so a probe can only
+    # fail - which is how run 46906431793 ended with 'container shop-tempo-1 is unhealthy' and took
+    # Grafana (and its dashboards) down with it. B9 is what asserts /ready over HTTP.
     mem_limit: 512m
 
   loki:
@@ -267,7 +264,7 @@ services:
       prometheus:
         condition: service_healthy
       tempo:
-        condition: service_healthy
+        condition: service_started
       loki:
         condition: service_healthy
     environment:

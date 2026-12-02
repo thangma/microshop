@@ -17,6 +17,14 @@ processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 256
+  # Every dashboard groups by `service_name`, and the Prometheus exporter only turns datapoint
+  # attributes into labels, so the resource attribute is copied down to each datapoint here.
+  transform/service-label:
+    error_mode: ignore
+    metric_statements:
+      - context: datapoint
+        statements:
+          - 'set(attributes["service_name"], resource.attributes["service.name"])'
   batch:
     timeout: 2s
     send_batch_size: 512
@@ -35,12 +43,13 @@ exporters:
     endpoint: tempo:4317
     tls:
       insecure: true
-  # Prometheus scrapes this endpoint; `resource_to_telemetry_conversion` turns the service name
-  # into a label, so a dashboard can group by `service_name`.
+  # Prometheus scrapes this endpoint. The service name reaches it as a datapoint attribute, copied
+  # from the resource by `transform/service-label` below: the exporter's own
+  # `resource_to_telemetry_conversion` is now behind the
+  # `exporter.prometheus.DisableResourceToTelemetryConversion` gate, which is off by default, and
+  # asking for it stops the collector with "invalid configuration" (run 46906431793).
   prometheus:
     endpoint: 0.0.0.0:8889
-    resource_to_telemetry_conversion:
-      enabled: true
   # Loki 3 ingests OTLP natively, so the collector's own `loki` exporter is not needed: it was
   # deprecated in v0.105.0 and removed in v0.131.0, and asking for it stops the collector with
   # `unknown type: "loki"` (the failure of run 46884239684). `otlphttp` appends `/v1/logs`.
@@ -65,7 +74,7 @@ service:
       exporters: [otlp/tempo]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, transform/service-label, batch]
       exporters: [prometheus]
     logs:
       receivers: [otlp]
