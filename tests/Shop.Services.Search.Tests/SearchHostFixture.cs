@@ -17,6 +17,7 @@ using Shop.BuildingBlocks.Http;
 using Shop.BuildingBlocks.Messaging;
 using Shop.Messages.Catalog;
 using Shop.Services.Search.Contracts;
+using Shop.Services.Search.Handlers;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
 using Wolverine;
@@ -64,6 +65,8 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
     private readonly TestLogCollector _appLog = new();
 
     private readonly TestLogCollector _publisherLog = new();
+
+    private string? _handlerReport;
 
     private string? _managementAuthorization;
 
@@ -140,6 +143,9 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
             options.AutoBuildMessageStorageOnStartup = AutoCreate.CreateOrUpdate;
 
             SearchService.ConfigureMessaging(options);
+
+            // Wolverine's own answer to "is this type a handler?", printed when a message is lost.
+            _handlerReport = options.DescribeHandlerMatch(typeof(ProductIndexer));
         });
         builder.Services.AddSearchService(builder.Configuration);
 
@@ -290,6 +296,7 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
                 $"{queue}: ready={parsed.RootElement.GetProperty("messages_ready").GetInt32()} unacked={parsed.RootElement.GetProperty("messages_unacknowledged").GetInt32()} consumers={parsed.RootElement.GetProperty("consumers").GetInt32()} stats={Stats(parsed.RootElement)}; "));
         }
 
+        text.Append(FormattableString.Invariant($"handler match: {_handlerReport}; "));
         text.Append(FormattableString.Invariant($"app wolverine: {_appLog.Matching("Wolverine", 6)}; "));
         text.Append(FormattableString.Invariant($"app handler: {_appLog.Matching("handler", 3)}; "));
         text.Append(FormattableString.Invariant($"publisher wolverine: {_publisherLog.Matching("Wolverine", 3)}; "));

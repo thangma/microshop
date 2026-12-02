@@ -6,58 +6,50 @@ namespace Shop.Services.Search.Handlers;
 /// <summary>
 /// Fills the index from the catalog events. Both handlers are idempotent twice over: the index
 /// refuses an older version, and Wolverine's inbox refuses a repeated envelope
-/// (docs/CONVENTIONS.md section 5).
+/// (docs/CONVENTIONS.md section 5). Static class, like every other handler in this repository.
 /// </summary>
-public sealed partial class ProductIndexer
+public static partial class ProductIndexer
 {
-    private readonly IProductIndex _index;
-    private readonly ILogger<ProductIndexer> _logger;
-
-    /// <summary>Creates the handler.</summary>
+    /// <summary>Indexes a created or changed product.</summary>
+    /// <param name="message">The event.</param>
     /// <param name="index">The index to write.</param>
     /// <param name="logger">Logger.</param>
-    public ProductIndexer(IProductIndex index, ILogger<ProductIndexer> logger)
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the document is stored.</returns>
+    public static async Task Handle(
+        ProductUpserted message,
+        IProductIndex index,
+        ILogger<ProductIndexer> logger,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _index = index;
-        _logger = logger;
-    }
+        await index.UpsertAsync(ProductDocument.From(message), cancellationToken).ConfigureAwait(false);
 
-    /// <summary>Indexes a created or changed product.</summary>
-    /// <param name="message">The event.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A task that completes when the document is stored.</returns>
-    public Task Handle(ProductUpserted message, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-
-        return IndexAsync(message, cancellationToken);
+        LogIndexed(logger, message.ProductId, message.Version);
     }
 
     /// <summary>Removes a deleted product.</summary>
     /// <param name="message">The event.</param>
+    /// <param name="index">The index to write.</param>
+    /// <param name="logger">Logger.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the document is gone.</returns>
-    public async Task Handle(ProductDeleted message, CancellationToken cancellationToken)
+    public static async Task Handle(
+        ProductDeleted message,
+        IProductIndex index,
+        ILogger<ProductIndexer> logger,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(logger);
 
-        await _index
-            .DeleteAsync(message.ProductId, message.Version, cancellationToken)
-            .ConfigureAwait(false);
+        await index.DeleteAsync(message.ProductId, message.Version, cancellationToken).ConfigureAwait(false);
 
-        LogRemoved(_logger, message.ProductId, message.Version);
-    }
-
-    private async Task IndexAsync(ProductUpserted message, CancellationToken cancellationToken)
-    {
-        await _index
-            .UpsertAsync(ProductDocument.From(message), cancellationToken)
-            .ConfigureAwait(false);
-
-        LogIndexed(_logger, message.ProductId, message.Version);
+        LogRemoved(logger, message.ProductId, message.Version);
     }
 
     // Source-generated: the version is an `int`, and handing it to the logger the usual way boxes it
