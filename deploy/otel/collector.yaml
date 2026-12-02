@@ -36,7 +36,7 @@ processors:
     log_statements:
       - context: log
         statements:
-          - 'set(log.body, Concat([log.body.string, " trace_id=", log.trace_id.string()]))'
+          - 'set(log.body, Concat([log.body.string, " trace_id=", log.trace_id.string()], ""))'
 
 exporters:
   otlp/tempo:

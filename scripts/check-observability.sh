@@ -129,7 +129,14 @@ done
 printf 'the messaging panels have data\n'
 outbox=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
     --data-urlencode 'query=count(shop_messaging_outbox_pending)' 2>/dev/null) || outbox=""
-if printf '%s' "$outbox" | grep -q '"value":\["'; then
+if printf '%s' "$outbox" | python3 -c '
+import json, sys
+
+try:
+    raise SystemExit(0 if json.load(sys.stdin)["data"]["result"] else 1)
+except Exception:
+    raise SystemExit(1)
+'; then
     ok "the outbox backlog gauge is scraped from postgres-exporter"
 else
     bad "the outbox backlog gauge is missing (deploy/postgres-exporter/queries.yaml)"
@@ -144,7 +151,14 @@ fi
 printf 'wolverine metrics\n'
 metric_answer=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
     --data-urlencode 'query=count({__name__=~"wolverine_.+"})' 2>/dev/null) || metric_answer=""
-if printf '%s' "$metric_answer" | grep -q '"value":\['; then
+if printf '%s' "$metric_answer" | python3 -c '
+import json, sys
+
+try:
+    raise SystemExit(0 if json.load(sys.stdin)["data"]["result"] else 1)
+except Exception:
+    raise SystemExit(1)
+'; then
     ok "Prometheus holds Wolverine's own metrics"
 else
     bad "Prometheus holds no wolverine_* metric"
