@@ -10,29 +10,32 @@ namespace Shop.Services.Recommendation.Embeddings;
 public sealed class OllamaEmbeddingProvider : IEmbeddingProvider
 {
     private readonly HttpClient _client;
-    private readonly EmbeddingsOptions _options;
+    private readonly OllamaOptions _options;
+    private readonly int _dimensions;
 
     /// <summary>Creates the provider.</summary>
     /// <param name="client">Client whose base address is the Ollama server.</param>
-    /// <param name="options">Model and width.</param>
-    public OllamaEmbeddingProvider(HttpClient client, EmbeddingsOptions options)
+    /// <param name="options">Model name.</param>
+    /// <param name="dimensions">Width the vector column was created with.</param>
+    public OllamaEmbeddingProvider(HttpClient client, OllamaOptions options, int dimensions)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(options);
 
         _client = client;
         _options = options;
+        _dimensions = dimensions;
     }
 
     /// <inheritdoc />
-    public int Dimensions => _options.Dimensions;
+    public int Dimensions => _dimensions;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<float>> EmbedAsync(string text, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/embeddings")
         {
-            Content = JsonContent.Create(new { model = _options.Model, prompt = text ?? string.Empty }),
+            Content = JsonContent.Create(new { model = _options.EmbeddingModel, prompt = text ?? string.Empty }),
         };
 
         using HttpResponseMessage response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -42,7 +45,7 @@ public sealed class OllamaEmbeddingProvider : IEmbeddingProvider
             string error = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
             throw new HttpRequestException(
-                $"Ollama refused to embed with model '{_options.Model}': {(int)response.StatusCode} {error}",
+                $"Ollama refused to embed with model '{_options.EmbeddingModel}': {(int)response.StatusCode} {error}",
                 null,
                 response.StatusCode);
         }
@@ -64,12 +67,12 @@ public sealed class OllamaEmbeddingProvider : IEmbeddingProvider
             vector[index] = embedding[index].GetSingle();
         }
 
-        if (vector.Length != _options.Dimensions)
+        if (vector.Length != _dimensions)
         {
             // A model change without a migration would store vectors of the wrong width; failing here
             // names both numbers instead of failing inside PostgreSQL.
             throw new InvalidOperationException(
-                $"Model '{_options.Model}' answered {vector.Length} dimensions but Embeddings__Dimensions says {_options.Dimensions}.");
+                $"Model '{_options.EmbeddingModel}' answered {vector.Length} dimensions but Embeddings__Dimensions says {_dimensions}.");
         }
 
         return vector;

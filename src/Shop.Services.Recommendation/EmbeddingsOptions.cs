@@ -12,9 +12,6 @@ public sealed class EmbeddingsOptions
     /// <summary>Provider name; see <see cref="EmbeddingProviders"/>.</summary>
     public string Provider { get; set; } = EmbeddingProviders.Fake;
 
-    /// <summary>Model name handed to Ollama.</summary>
-    public string Model { get; set; } = "nomic-embed-text";
-
     /// <summary>
     /// Vector length. pgvector stores a fixed width, so the model and the column must agree;
     /// <c>nomic-embed-text</c> answers 768 numbers.
@@ -30,6 +27,9 @@ public sealed class OllamaOptions
 
     /// <summary>Base address, for example <c>http://ollama:11434</c>.</summary>
     public string Url { get; set; } = "http://localhost:11434";
+
+    /// <summary>The model to pull and to ask for; <c>deploy/ollama/start.sh</c> pulls the same name.</summary>
+    public string EmbeddingModel { get; set; } = "nomic-embed-text";
 
     /// <summary>How long one embedding may take: the first call loads the model into memory.</summary>
     public int TimeoutSeconds { get; set; } = 120;

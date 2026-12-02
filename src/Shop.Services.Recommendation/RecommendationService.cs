@@ -70,7 +70,8 @@ public static class RecommendationService
             // Singletons: a handler may only depend on root services (docs/QUESTIONS.md Q24).
             services.AddSingleton<IEmbeddingProvider>(provider => new OllamaEmbeddingProvider(
                 provider.GetRequiredService<IHttpClientFactory>().CreateClient(OllamaClientName),
-                embeddings));
+                ollama,
+                embeddings.Dimensions));
 
             return services;
         }

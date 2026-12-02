@@ -89,6 +89,64 @@ services:
       start_period: 40s
     mem_limit: 768m
 
+  # OpenSearch is what the Search service indexes into when Search__Backend=opensearch (the
+  # default). Profile `search`: `--profile apps` alone needs SEARCH_BACKEND=postgres
+  # (docs/INFRA.md section 8). The host needs vm.max_map_count=262144; the container sets
+  # bootstrap.memory_lock so the heap is locked, which is the other half of the same advice.
+  opensearch:
+    <<: *defaults
+    image: opensearchproject/opensearch:3.10.1
+    profiles: ["search"]
+    environment:
+      discovery.type: single-node
+      bootstrap.memory_lock: "true"
+      # A dev cluster on one machine, without TLS and without the demo certificates: the service
+      # talks plain HTTP to it and docs/INFRA.md section 8 says so.
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 60s
+    mem_limit: 1g
+
+  # Ollama serves the embedding model when Embeddings__Provider=ollama. Profile `ai`; the entrypoint
+  # serves and then pulls OLLAMA_EMBEDDING_MODEL, and the healthcheck asks for the model itself, so
+  # `up --wait` does not return before the pull finished (deploy/ollama/start.sh).
+  ollama:
+    <<: *defaults
+    image: ollama/ollama:0.40.19
+    profiles: ["ai"]
+    entrypoint: ["/bin/sh", "/usr/local/bin/start-ollama.sh"]
+    environment:
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      OLLAMA_HOST: 0.0.0.0:11434
+      # Keep the loaded model in memory; a CPU box otherwise unloads it between product events.
+      OLLAMA_KEEP_ALIVE: -1
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+      - ./ollama/start.sh:/usr/local/bin/start-ollama.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list | grep -q \"$${OLLAMA_EMBEDDING_MODEL}\""]
+      interval: 15s
+      timeout: 10s
+      retries: 60
+      start_period: 30s
+    mem_limit: ${OLLAMA_MEM_LIMIT:-4g}
+
   payment:
     <<: *defaults
     build:
@@ -138,6 +196,10 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      # Only in profile `search`; with the PostgreSQL backend the cluster is not needed at all.
+      opensearch:
+        condition: service_healthy
+        required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       # The service owns schema `search` (the PostgreSQL fallback) and its inbox in `wolverine_search`.
@@ -180,6 +242,10 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      # Only in profile `ai`; the fake provider needs no model and no container.
+      ollama:
+        condition: service_healthy
+        required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       # The service owns schema `reco` (pgvector) and its inbox in `wolverine_reco`.
@@ -194,7 +260,7 @@ services:
       Rabbit__Password: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS in deploy/.env}
       # `fake` needs no container; profile `ai` switches to the real model (docs/INFRA.md section 8).
       Embeddings__Provider: ${EMBEDDINGS_PROVIDER:-fake}
-      Embeddings__Model: ${EMBEDDINGS_MODEL:-nomic-embed-text}
+      Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
       Embeddings__Dimensions: ${EMBEDDINGS_DIMENSIONS:-768}
       Ollama__Url: ${OLLAMA_URL:-http://ollama:11434}
       Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
@@ -393,6 +459,8 @@ networks:
 
 volumes:
   postgres-data:
+  opensearch-data:
+  ollama-data:
     name: shop-postgres-data
   rabbitmq-data:
     name: shop-rabbitmq-data

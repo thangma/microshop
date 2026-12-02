@@ -99,7 +99,8 @@ Use short polling with a timeout (for example 20 s, 250 ms interval), never fixe
 2. Through the gateway only: admin creates a product; alice lists products, adds it to the cart, applies `WELCOME10`, checks out with an `Idempotency-Key`.
 3. Poll `GET /bff/web/orders/{id}` until `Confirmed` (tolerate 404 for the first seconds).
 4. Switch payment mock to `fail`, repeat, expect `Cancelled`; switch back to `success`.
-5. Print each step with PASS/FAIL, exit non-zero on first failure, restore mock mode in a trap.
+5. S8 through the gateway: the created product is answerable from `GET /bff/web/search?q=` within 10 s, a similar product is created, and `GET /bff/web/products/{id}` lists at least one neighbour that is not the product itself (60 s, because the neighbour needs an embedding).
+6. Print each step with PASS/FAIL, exit non-zero on first failure, restore mock mode in a trap.
 
 `tests/Shop.E2E` holds the same three scenarios as xUnit facts (S1, S2, S9) for a reader who would rather
 debug them in an IDE: `dotnet test tests/Shop.E2E` against the same running stack (`SHOP_E2E_GATEWAY`,

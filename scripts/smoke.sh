@@ -20,6 +20,10 @@ GATEWAY_URL="${GATEWAY_URL:-http://localhost:8080}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:5103}"
 POLL_SECONDS="${POLL_SECONDS:-90}"
 POLL_INTERVAL="${POLL_INTERVAL:-1}"
+# S8 of docs/TESTING.md section 5: a created product is searchable within 5 s; its neighbours need
+# an embedding, which the real model computes in a second or two and a cold one in longer.
+SEARCH_SECONDS="${SEARCH_SECONDS:-10}"
+RECO_SECONDS="${RECO_SECONDS:-60}"
 
 step=0
 
@@ -130,6 +134,47 @@ expect_status() { # expect_status <answer> <status> <what>
 # leaves the answer in POLLED_ORDER. It never runs in a command substitution: a `fail` inside `$( )`
 # would swallow the container logs dump_logs prints for the gate log.
 POLLED_ORDER=""
+# search_for <token> <query>: polls /bff/web/search until the query answers with at least one item,
+# and leaves the answer in SEARCHED. S8 allows five seconds (docs/TESTING.md section 5).
+SEARCHED=""
+search_for() {
+    local token=$1 query=$2
+    local deadline=$((SECONDS + SEARCH_SECONDS)) answer status count
+    while ((SECONDS < deadline)); do
+        answer=$(api "$token" GET "$GATEWAY_URL/bff/web/search?q=$query")
+        status=$(status_of "$answer")
+        [[ $status == 200 ]] || fail "GET /bff/web/search?q=$query answered $status - $(body_of "$answer")"
+        count=$(body_of "$answer" | json_length '.items')
+        if [[ $count -ge 1 ]]; then
+            SEARCHED=$(body_of "$answer")
+            return 0
+        fi
+        sleep "$POLL_INTERVAL"
+    done
+    fail "S8: '$query' found nothing in search within $SEARCH_SECONDS s"
+}
+
+# recommend_for <token> <productId>: polls the product page of the web BFF until the neighbour list
+# is not empty, and leaves that list in RECOMMENDED. The BFF degrades a missing Recommendation
+# service to an empty list, so an empty one is retried rather than read as "no neighbours".
+RECOMMENDED=""
+recommend_for() {
+    local token=$1 product_id=$2
+    local deadline=$((SECONDS + RECO_SECONDS)) answer status count
+    while ((SECONDS < deadline)); do
+        answer=$(api "$token" GET "$GATEWAY_URL/bff/web/products/$product_id")
+        status=$(status_of "$answer")
+        [[ $status == 200 ]] || fail "GET /bff/web/products/$product_id answered $status - $(body_of "$answer")"
+        count=$(body_of "$answer" | json_length '.recommendations')
+        if [[ $count -ge 1 ]]; then
+            RECOMMENDED=$(body_of "$answer" | json '.recommendations')
+            return 0
+        fi
+        sleep "$POLL_INTERVAL"
+    done
+    fail "S8: the product page of $product_id still had no recommendations after $RECO_SECONDS s"
+}
+
 poll_order() {
     local token=$1 order_id=$2 expected=$3 what=$4
     local deadline=$((SECONDS + POLL_SECONDS)) answer status current
@@ -176,6 +221,27 @@ expect_status "$created" 201 'admin creates a product'
 product_id=$(body_of "$created" | json '.id')
 [[ -n $product_id ]] || fail "the created product has no id: $(body_of "$created")"
 pass "admin created product $sku ($product_id) through the gateway"
+
+# 2b. S8: the product is searchable, and its page recommends a neighbour ---------------------
+search_for "$ALICE_TOKEN" "$sku"
+search_names=$(printf '%s' "$SEARCHED" | json_length '.items')
+pass "S8: '$sku' is in search ($search_names item(s)) within $SEARCH_SECONDS s"
+
+twin_sku="$sku-twin"
+created_twin=$(api "$ADMIN_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
+    "{\"sku\":\"$twin_sku\",\"name\":\"Smoke coffee $sku twin\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":135000,\"currency\":\"VND\",\"onHand\":5}")
+expect_status "$created_twin" 201 'admin creates a similar product'
+pass 'admin created a similar product for the recommendation'
+
+recommend_for "$ALICE_TOKEN" "$product_id"
+reco_ids=$(printf '%s' "$RECOMMENDED" | json_length '')
+pass "S8: the product page recommends $reco_ids neighbour(s) within $RECO_SECONDS s"
+
+# The service must never recommend the product to itself.
+if printf '%s' "$RECOMMENDED" | grep -q "$product_id"; then
+    fail "S8: the recommendations of $product_id contain the product itself: $RECOMMENDED"
+fi
+pass 'the recommendations do not contain the product itself'
 
 # 3. alice lists products, fills the cart, applies WELCOME10, checks out ---------------------
 listed=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products?page=1&pageSize=50")
