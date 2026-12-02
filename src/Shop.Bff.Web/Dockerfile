@@ -4,6 +4,7 @@ WORKDIR /source
 
 # Restore the project graph on its own layer, so a source change does not re-restore packages.
 COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY src/Shop.Bff.Web/Shop.Bff.Web.csproj src/Shop.Bff.Web/
 COPY src/Shop.BuildingBlocks/Shop.BuildingBlocks.csproj src/Shop.BuildingBlocks/
 COPY src/Shop.Messages/Shop.Messages.csproj src/Shop.Messages/
 RUN dotnet restore src/Shop.Bff.Web/Shop.Bff.Web.csproj
