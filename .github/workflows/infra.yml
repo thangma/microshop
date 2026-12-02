@@ -118,6 +118,10 @@ jobs:
       - name: Container diagnostics
         if: failure()
         run: |
+          # One annotation per service plus one for the database and the queues: a stuck checkout
+          # is a missing row or an unconsumed message, and both are visible there.
+          state=$(./scripts/stack-state.sh 2>&1 | tr '\n' '|' | cut -c1-900)
+          [[ -n "$state" ]] && echo "::error title=stack state::$state"
           for service in core payment gateway bff-web bff-mobile; do
             # compose hides the services of a profile that is not enabled.
             message=$(docker compose -f deploy/docker-compose.yml --profile core --profile apps \
