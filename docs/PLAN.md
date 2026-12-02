@@ -87,7 +87,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 - [x] **P5.1 BFF Web and BFF Mobile.** Endpoints per CONTRACTS (BFF sections), typed `HttpClient` with resilience (timeout, retry, circuit breaker), token forwarding, graceful degradation when Recommendation is down.
   Verify: integration tests with stubbed downstreams, including the degradation case.
-- [ ] **P5.2 Gateway.** YARP routes `/bff/web/**` and `/bff/mobile/**`, JWT validation, rate limiting (fixed window per client), correlation header passthrough.
+- [x] **P5.2 Gateway.** YARP routes `/bff/web/**` and `/bff/mobile/**`, JWT validation, rate limiting (fixed window per client), correlation header passthrough.
   Verify: tests: 401 without token, 429 after exceeding limit, routing to the right BFF.
 - [ ] **P5.3 Containers for apps.** Dockerfiles and compose profile `apps` for gateway, core, bffs, payment.
   Verify: `docker compose --profile core --profile apps up -d --build --wait` is healthy.
