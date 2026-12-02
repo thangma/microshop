@@ -221,9 +221,8 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
             $"rabbitmq://exchange/{MessagingOptions.DefaultExchange}/routing/{routingKey}",
             UriKind.Absolute);
 
-        ISendEndpoint endpoint = await Bus.EndpointFor(destination);
-
-        await endpoint.SendAsync(message);
+        // Sent to the endpoint explicitly, so the local handler cannot answer it in process.
+        await (await Bus.EndpointFor(destination)).SendAsync(message);
     }
 
     /// <summary>Runs one query, the way a client would.</summary>
