@@ -242,7 +242,10 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       Downstreams__BffWeb: http://bff-web:8080
       Downstreams__BffMobile: http://bff-mobile:8080
-      Gateway__PermitLimit: "60"
+      # The storefront polls an order every 250 ms while a checkout settles (docs/TESTING.md
+      # section 5), so the dev stack is generous; the code default (60 per minute) is what the
+      # gateway tests pin down.
+      Gateway__PermitLimit: "600"
       Gateway__WindowSeconds: "60"
       Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
       Auth__ValidIssuer: ${KC_HOSTNAME:-http://localhost:8180}/realms/shop

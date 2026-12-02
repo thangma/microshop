@@ -19,7 +19,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GATEWAY_URL="${GATEWAY_URL:-http://localhost:8080}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:5103}"
 POLL_SECONDS="${POLL_SECONDS:-40}"
-POLL_INTERVAL="${POLL_INTERVAL:-0.5}"
+POLL_INTERVAL="${POLL_INTERVAL:-1}"
 
 step=0
 fail() {
