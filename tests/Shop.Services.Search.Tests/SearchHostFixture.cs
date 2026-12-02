@@ -290,8 +290,9 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
                 $"{queue}: ready={parsed.RootElement.GetProperty("messages_ready").GetInt32()} unacked={parsed.RootElement.GetProperty("messages_unacknowledged").GetInt32()} consumers={parsed.RootElement.GetProperty("consumers").GetInt32()} stats={Stats(parsed.RootElement)}; "));
         }
 
-        text.Append(FormattableString.Invariant($"app log: {_appLog.Tail(8)}; "));
-        text.Append(FormattableString.Invariant($"publisher log: {_publisherLog.Tail(4)}; "));
+        text.Append(FormattableString.Invariant($"app wolverine: {_appLog.Matching("Wolverine", 6)}; "));
+        text.Append(FormattableString.Invariant($"app handler: {_appLog.Matching("handler", 3)}; "));
+        text.Append(FormattableString.Invariant($"publisher wolverine: {_publisherLog.Matching("Wolverine", 3)}; "));
         text.Append(await BindingsAsync(management));
         text.Append(await CountAsync(
             "select count(*) from wolverine_search.wolverine_incoming_envelopes",

@@ -26,11 +26,29 @@ internal sealed class TestLogCollector : ILoggerProvider
         // Nothing to release: the queue belongs to the fixture.
     }
 
-    /// <summary>The tail of the log, one line per entry.</summary>
+    /// <summary>The tail of the log, newest last.</summary>
     /// <param name="count">How many lines to return.</param>
     /// <returns>The last <paramref name="count"/> lines.</returns>
     internal string Tail(int count) =>
         string.Join(" | ", _lines.Reverse().Take(count).Reverse());
+
+    /// <summary>
+    /// The lines that mention <paramref name="needle"/>, newest last: HTTP request logging drowns
+    /// everything else out, and what a messaging failure needs is the messaging log.
+    /// </summary>
+    /// <param name="needle">Text to look for, case-insensitive.</param>
+    /// <param name="count">How many matching lines to return.</param>
+    /// <returns>The matching lines, or a dash when there are none.</returns>
+    internal string Matching(string needle, int count)
+    {
+        string[] matches = _lines
+            .Where(line => line.Contains(needle, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        return matches.Length == 0
+            ? "-"
+            : string.Join(" | ", matches.Skip(Math.Max(0, matches.Length - count)));
+    }
 
     private sealed class Collector(string category, ConcurrentQueue<string> lines) : ILogger
     {
