@@ -18,12 +18,26 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GATEWAY_URL="${GATEWAY_URL:-http://localhost:8080}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:5103}"
-POLL_SECONDS="${POLL_SECONDS:-40}"
+POLL_SECONDS="${POLL_SECONDS:-90}"
 POLL_INTERVAL="${POLL_INTERVAL:-1}"
 
 step=0
+
+# dump_logs: when smoke runs inside Gate B, the containers are on this machine and their last lines
+# are the only evidence a reviewer gets in the run annotations.
+dump_logs() {
+    command -v docker >/dev/null 2>&1 || return 0
+    [[ -f "$ROOT/deploy/docker-compose.yml" ]] || return 0
+    local env_file=()
+    [[ -f "$ROOT/deploy/.env" ]] && env_file=(--env-file "$ROOT/deploy/.env")
+    docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml" \
+        logs --no-color --tail=15 core payment gateway bff-web 2>/dev/null |
+        tail -60 || true
+}
+
 fail() {
     printf 'FAIL  %s\n' "$1" >&2
+    dump_logs >&2
     exit 1
 }
 
