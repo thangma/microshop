@@ -39,6 +39,20 @@ internal sealed class TestLogCollector : ILoggerProvider
     /// <param name="needle">Text to look for, case-insensitive.</param>
     /// <param name="count">How many matching lines to return.</param>
     /// <returns>The matching lines, or a dash when there are none.</returns>
+    /// <summary>The first lines that mention <paramref name="needle"/>: discovery happens at startup.</summary>
+    /// <param name="needle">Text to look for, case-insensitive.</param>
+    /// <param name="count">How many matching lines to return.</param>
+    /// <returns>The matching lines, or a dash when there are none.</returns>
+    internal string Head(string needle, int count)
+    {
+        string[] matches = _lines
+            .Where(line => line.Contains(needle, StringComparison.OrdinalIgnoreCase))
+            .Take(count)
+            .ToArray();
+
+        return matches.Length == 0 ? "-" : string.Join(" | ", matches);
+    }
+
     internal string Matching(string needle, int count)
     {
         string[] matches = _lines
