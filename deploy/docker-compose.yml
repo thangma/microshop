@@ -175,7 +175,7 @@ services:
     <<: *defaults
     image: grafana/tempo:2.10.10
     profiles: ["obs"]
-    command: ["-config.file=/etc tempo/tempo.yaml"]
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
     volumes:
       - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo-data:/var/tempo

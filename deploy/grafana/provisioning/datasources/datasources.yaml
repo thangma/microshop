@@ -23,7 +23,7 @@ datasources:
         filterByTraceID: true
         filterBySpanID: false
         customQuery: true
-        query: '{service_name="${__span.tags["service.name"]}"} | json | trace_id = "${__trace.traceId}"'
+        query: '{service_name=~".+"} |= "trace_id=${__trace.traceId}"'
       serviceMap:
         datasourceUid: prometheus
 
@@ -35,7 +35,7 @@ datasources:
     jsonData:
       derivedFields:
         - datasourceUid: tempo
-          matcherRegex: '"trace_id":"([0-9a-f]+)"'
+          matcherRegex: 'trace_id=([0-9a-f]+)'
           matcherType: regex
           name: TraceID
           url: '$${__value.raw}'
