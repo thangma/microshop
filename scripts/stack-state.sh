@@ -66,9 +66,11 @@ dead_letter_peek() {
     printf '%s' "$answer" | python3 -c 'import json, sys
 for message in json.load(sys.stdin):
     properties = message.get("properties", {})
-    print("dead-letter %s headers=%s" % (
-        message.get("routing_key", "<none>"),
-        json.dumps(properties.get("headers", {}))[:200]))' 2>/dev/null || true
+    headers = properties.get("headers", {})
+    print("dead-letter %s" % message.get("routing_key", "<none>"))
+    for key in sorted(headers):
+        if key.startswith("exception") or key in ("message-type", "saga-id"):
+            print("  %s=%s" % (key, str(headers[key])[:400]))' 2>/dev/null || true
 }
 
 sql() { # sql <label> <query>: one line of output, or the reason there is none
@@ -92,3 +94,7 @@ sql last_order "select id || ' ' || status || ' ' || created_at from ordering.or
 sql outbox "select count(*) from wolverine_core.wolverine_outgoing_envelopes"
 sql inbox "select count(*) from wolverine_core.wolverine_incoming_envelopes"
 sql dead_letters "select count(*) from wolverine_core.wolverine_dead_letters"
+sql wolverine_owner "select string_agg(distinct tableowner, ',') from pg_tables where schemaname = 'wolverine_core'"
+sql catalog_can_write_outbox "select has_table_privilege('catalog_app', 'wolverine_core.wolverine_outgoing_envelopes', 'INSERT')::text || ' usage=' || has_schema_privilege('catalog_app', 'wolverine_core', 'USAGE')::text"
+sql cart_can_write_outbox "select has_table_privilege('cart_app', 'wolverine_core.wolverine_outgoing_envelopes', 'INSERT')::text"
+sql ordering_can_write_outbox "select has_table_privilege('ordering_app', 'wolverine_core.wolverine_outgoing_envelopes', 'INSERT')::text"
