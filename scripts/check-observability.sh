@@ -237,12 +237,11 @@ fi
 printf 'logs carry the trace id\n'
 # The id the trace probe just matched, so this is the correlation Grafana draws and not a proxy for it.
 trace_id=$(printf '%s\n' "$trace_report" | sed -n 's/^match=//p' | head -1)
-log_filter="trace_id=$trace_id"
-[[ -n "$trace_id" ]] || log_filter="trace_id="
+log_filter="trace_id=\"$trace_id\""
 now_ns=$(date +%s%N)
 start_ns=$((now_ns - 3600 * 1000000000))
 log_answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
-    --data-urlencode "query={service_name=\"shop-core\"} |= \"$log_filter\"" \
+    --data-urlencode "query={service_name=\"shop-core\"} | $log_filter" \
     --data-urlencode 'limit=5' \
     --data-urlencode "start=$start_ns" \
     --data-urlencode "end=$now_ns" 2>/dev/null) || log_answer=""

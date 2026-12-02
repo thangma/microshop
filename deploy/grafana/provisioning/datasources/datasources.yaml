@@ -23,7 +23,7 @@ datasources:
         filterByTraceID: true
         filterBySpanID: false
         customQuery: true
-        query: '{service_name=~".+"} |= "trace_id=${__trace.traceId}"'
+        query: '{service_name=~".+"} | trace_id="${__trace.traceId}"'
       serviceMap:
         datasourceUid: prometheus
 
@@ -33,9 +33,7 @@ datasources:
     access: proxy
     url: http://loki:3100
     jsonData:
-      derivedFields:
-        - datasourceUid: tempo
-          matcherRegex: 'trace_id=([0-9a-f]+)'
-          matcherType: regex
-          name: TraceID
-          url: '$${__value.raw}'
+      # No derived field: with Loki's native OTLP ingestion a trace id is structured metadata, not
+      # something a regex can read out of the line. The direction INFRA section 6 promises - a span
+      # that opens its log lines - is the Tempo datasource's `tracesToLogsV2` above.
+      maxLines: 1000

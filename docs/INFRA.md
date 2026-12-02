@@ -123,7 +123,7 @@ Verified by `./scripts/check-keycloak.sh` as Gate B step `B4`: it waits for the 
 
 ## 6. Observability pipeline (profile `obs`)
 
-Apps send OTLP (traces, metrics **and logs**) to `otel-collector`. Collector exports traces to Tempo, metrics to Prometheus (via its exporter endpoint that Prometheus scrapes, `resource_to_telemetry_conversion` on so the service name becomes a label), logs to Loki over the collector's `otlphttp` exporter - Loki 3 ingests OTLP natively, and the distribution removed its own `loki` exporter in v0.131.0. The collector's `transform` processor appends `trace_id=<id>` to every log body, because Loki keeps OTLP attributes as structured metadata and a `|=` filter cannot see those.
+Apps send OTLP (traces, metrics **and logs**) to `otel-collector`. Collector exports traces to Tempo, metrics to Prometheus (via its exporter endpoint that Prometheus scrapes, `resource_to_telemetry_conversion` on so the service name becomes a label), logs to Loki over the collector's `otlphttp` exporter - Loki 3 ingests OTLP natively, and the distribution removed its own `loki` exporter in v0.131.0. Loki stores an OTLP record's trace context as the structured metadata `trace_id`, so the log query for a trace is `{service_name="..."} | trace_id="<id>"` - a metadata filter, not a body search, because a `|=` filter cannot see structured metadata.
 
 Prometheus scrapes four things: the collector (`:8889`), the broker's Prometheus plugin (`rabbitmq_prometheus`, `:15692`, queue and dead-letter depth), `postgres-exporter` (`:9187`, the outbox/inbox/dead-letter backlog from `pg_stat_user_tables` via `deploy/postgres-exporter/queries.yaml`), and the three backends themselves.
 
