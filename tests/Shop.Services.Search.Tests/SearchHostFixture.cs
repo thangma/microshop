@@ -306,7 +306,6 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
         text.Append(FormattableString.Invariant($"handler match: {_handlerReport}; "));
         text.Append(FormattableString.Invariant($"app wolverine: {_appLog.Matching("Wolverine", 6)}; "));
         text.Append(FormattableString.Invariant($"app errors: {_appLog.Matching("Failed to create", 2)}; "));
-        text.Append(await BindingsAsync(management));
         text.Append(await CountAsync(
             "select count(*) from wolverine_search.wolverine_incoming_envelopes",
             "inbox"));
@@ -349,33 +348,6 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
                         ? FormattableString.Invariant($"{key}={value.GetInt64()}")
                         : FormattableString.Invariant($"{key}=0")))
             : "none";
-
-    private static async Task<string> BindingsAsync(HttpClient management)
-    {
-        try
-        {
-            using HttpResponseMessage response = await management.GetAsync("/api/exchanges/%2F/shop.events/bindings");
-
-            if (!response.IsSuccessStatusCode)
-            {
-                return FormattableString.Invariant($"bindings: HTTP {(int)response.StatusCode}; ");
-            }
-
-            using var parsed = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-
-            string keys = string.Join(
-                ",",
-                parsed.RootElement.EnumerateArray()
-                    .Select(binding => binding.TryGetProperty("routing_key", out JsonElement key) ? key.GetString() : null)
-                    .Where(key => key is not null));
-
-            return $"bindings: {keys}; ";
-        }
-        catch (HttpRequestException)
-        {
-            return "bindings: unreachable; ";
-        }
-    }
 
     private async Task<string> CountAsync(string sql, string label)
     {

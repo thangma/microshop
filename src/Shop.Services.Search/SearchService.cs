@@ -58,11 +58,19 @@ public static class SearchService
 
         string url = configuration.GetSection(OpenSearchOptions.SectionName)["Url"] ?? "http://localhost:9200";
 
-        services.AddHttpClient<IProductIndex, OpenSearchProductIndex>(client =>
+        // A singleton, not a typed client: Wolverine refuses to build a handler chain around a
+        // service it resolves from the scoped container (the chain cannot be re-arranged around
+        // `GetServiceFromScopedContainerFrame`), and the index holds no per-message state anyway.
+        services.AddHttpClient(OpenSearchProductIndex.ClientName, client =>
         {
             client.BaseAddress = new Uri(url, UriKind.Absolute);
             client.Timeout = TimeSpan.FromSeconds(15);
         });
+
+        services.AddSingleton<IProductIndex>(provider => new OpenSearchProductIndex(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient(OpenSearchProductIndex.ClientName),
+            provider.GetRequiredService<IOptions<SearchOptions>>(),
+            provider.GetRequiredService<ILogger<OpenSearchProductIndex>>()));
 
         return services;
     }

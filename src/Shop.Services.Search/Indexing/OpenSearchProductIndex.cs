@@ -14,6 +14,9 @@ namespace Shop.Services.Search.Indexing;
 /// </summary>
 public sealed partial class OpenSearchProductIndex : IProductIndex
 {
+    /// <summary>Name of the <see cref="HttpClient"/> this index uses.</summary>
+    public const string ClientName = "opensearch";
+
     private static readonly JsonSerializerOptions _serializerOptions = new(JsonSerializerDefaults.Web);
 
     private static readonly string[] _searchFields = ["name^3", "description"];
