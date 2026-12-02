@@ -43,8 +43,16 @@ jobs:
       - name: Prepare the dev env
         run: cp deploy/.env.example deploy/.env
 
+      # Phase 6 adds OpenSearch, Ollama with its model and two more app images; the runner's default
+      # free space is not enough, and the failure it produces is a dead runner rather than a red step
+      # ("No space left on device" in the runner's own log). These directories are preinstalled
+      # toolchains Gate B never uses.
       - name: Free disk space
-        run: docker system prune -af --volumes
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift
+          docker system prune -af --volumes
+          df -h / | tail -1
 
       # Gate B step B6 runs the Core host itself, so the runner needs the SDK global.json pins.
       - name: Set up .NET
