@@ -17,13 +17,13 @@ public sealed class StackScenarios(E2EFixture fixture) : IClassFixture<E2EFixtur
     public async Task S1_CheckoutWithAPayingCard_ConfirmsTheOrderAndSpendsTheStock()
     {
         const int quantity = 2;
-        var productId = await fixture.CreateProductAsync(price: 125_000m, onHand: 25);
+        Guid productId = await fixture.CreateProductAsync(price: 125_000m, onHand: 25);
 
         await fixture.AddToCartAsync(productId, quantity);
 
-        var orderId = await fixture.CheckoutAsync();
+        Guid orderId = await fixture.CheckoutAsync();
 
-        using var order = await fixture.WaitForOrderAsync(orderId, "Confirmed");
+        using JsonDocument order = await fixture.WaitForOrderAsync(orderId, "Confirmed");
 
         order.RootElement.GetProperty("cancelReason").ValueKind.ShouldBe(JsonValueKind.Null);
         order.RootElement.GetProperty("status").GetString().ShouldBe("Confirmed");
@@ -35,7 +35,7 @@ public sealed class StackScenarios(E2EFixture fixture) : IClassFixture<E2EFixtur
     public async Task S2_CheckoutWithADeclinedPayment_CancelsTheOrderAndRestoresEverything()
     {
         const int onHand = 10;
-        var productId = await fixture.CreateProductAsync(price: 99_000m, onHand: onHand);
+        Guid productId = await fixture.CreateProductAsync(price: 99_000m, onHand: onHand);
 
         await fixture.SetPaymentModeAsync("fail");
 
@@ -43,9 +43,9 @@ public sealed class StackScenarios(E2EFixture fixture) : IClassFixture<E2EFixtur
         {
             await fixture.AddToCartAsync(productId, quantity: 3);
 
-            var orderId = await fixture.CheckoutAsync();
+            Guid orderId = await fixture.CheckoutAsync();
 
-            using var order = await fixture.WaitForOrderAsync(orderId, "Cancelled");
+            using JsonDocument order = await fixture.WaitForOrderAsync(orderId, "Cancelled");
 
             order.RootElement.GetProperty("cancelReason").GetString().ShouldBe("PaymentFailed");
             (await fixture.ProductPropertyAsync(productId, "onHand"))
@@ -61,12 +61,12 @@ public sealed class StackScenarios(E2EFixture fixture) : IClassFixture<E2EFixtur
     [Fact]
     public async Task S9_AnonymousAndWrongRoleCalls_AreRefusedByTheGatewayAndByCore()
     {
-        using (var anonymous = (await fixture.SendAsync(HttpMethod.Get, "/bff/web/cart", token: null)).Response)
+        using (HttpResponseMessage anonymous = (await fixture.SendAsync(HttpMethod.Get, "/bff/web/cart", token: null)).Response)
         {
             anonymous.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         }
 
-        using (var wrongRole = (await fixture
+        using (HttpResponseMessage wrongRole = (await fixture
                    .SendAsync(HttpMethod.Get, "/bff/mobile/orders/0193f2a0-7b1c-7c3e-9a4e-1f2b3c4d5e81", fixture.AdminToken)).Response)
         {
             // admin also has the customer role in the dev realm, so the gateway lets it through and the
@@ -74,7 +74,7 @@ public sealed class StackScenarios(E2EFixture fixture) : IClassFixture<E2EFixtur
             wrongRole.StatusCode.ShouldBeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
         }
 
-        using (var customerCreatesAProduct = (await fixture
+        using (HttpResponseMessage customerCreatesAProduct = (await fixture
                    .SendAsync(HttpMethod.Post, "/bff/web/products", fixture.AliceToken, new
                    {
                        sku = "E2E-FORBIDDEN",
@@ -88,7 +88,7 @@ public sealed class StackScenarios(E2EFixture fixture) : IClassFixture<E2EFixtur
             customerCreatesAProduct.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         }
 
-        using (var anonymousCheckout = (await fixture
+        using (HttpResponseMessage anonymousCheckout = (await fixture
                    .SendAsync(HttpMethod.Post, "/bff/web/cart/checkout", token: null)).Response)
         {
             anonymousCheckout.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Xunit;
 
 namespace Shop.E2E;
 
@@ -82,11 +83,11 @@ public sealed class E2EFixture : IAsyncLifetime
             request.Content = JsonContent.Create(body);
         }
 
-        var response = await Client.SendAsync(request).ConfigureAwait(false);
+        HttpResponseMessage response = await Client.SendAsync(request).ConfigureAwait(false);
 
-        var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        string text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
-        var document = text.Length > 0 && response.Content.Headers.ContentType?.MediaType == "application/json"
+        JsonDocument? document = text.Length > 0 && response.Content.Headers.ContentType?.MediaType == "application/json"
             ? JsonDocument.Parse(text)
             : null;
 
@@ -99,11 +100,11 @@ public sealed class E2EFixture : IAsyncLifetime
     /// <returns>The new product id.</returns>
     public async Task<Guid> CreateProductAsync(decimal price, int onHand)
     {
-        var sku = string.Create(
+        string sku = string.Create(
             CultureInfo.InvariantCulture,
             $"E2E-{DateTime.UtcNow:HHmmss}-{Random.Shared.Next(1000, 9999)}");
 
-        var (response, body) = await SendAsync(
+        (HttpResponseMessage response, JsonDocument? body) = await SendAsync(
             HttpMethod.Post,
             "/bff/web/products",
             AdminToken,
@@ -133,7 +134,7 @@ public sealed class E2EFixture : IAsyncLifetime
     /// <returns>A task that completes when the cart accepted the line.</returns>
     public async Task AddToCartAsync(Guid productId, int quantity)
     {
-        var (response, body) = await SendAsync(
+        (HttpResponseMessage response, JsonDocument? body) = await SendAsync(
             HttpMethod.Put,
             $"/bff/web/cart/items/{productId}",
             AliceToken,
@@ -150,7 +151,7 @@ public sealed class E2EFixture : IAsyncLifetime
     /// <returns>The order id.</returns>
     public async Task<Guid> CheckoutAsync()
     {
-        var (response, body) = await SendAsync(
+        (HttpResponseMessage response, JsonDocument? body) = await SendAsync(
             HttpMethod.Post,
             "/bff/web/cart/checkout",
             AliceToken,
@@ -171,19 +172,19 @@ public sealed class E2EFixture : IAsyncLifetime
     /// <returns>The order document.</returns>
     public async Task<JsonDocument> WaitForOrderAsync(Guid orderId, string status)
     {
-        var deadline = DateTimeOffset.UtcNow + _pollTimeout;
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + _pollTimeout;
         var last = "no answer";
 
         while (DateTimeOffset.UtcNow < deadline)
         {
-            var (response, body) = await SendAsync(
+            (HttpResponseMessage response, JsonDocument? body) = await SendAsync(
                 HttpMethod.Get,
                 $"/bff/web/orders/{orderId}",
                 AliceToken).ConfigureAwait(false);
 
             using (response)
             {
-                var text = body?.RootElement.GetRawText() ?? string.Empty;
+                string text = body?.RootElement.GetRawText() ?? string.Empty;
 
                 if (response.StatusCode == System.Net.HttpStatusCode.OK)
                 {
@@ -220,7 +221,7 @@ public sealed class E2EFixture : IAsyncLifetime
     /// <returns>The raw text of the property.</returns>
     public async Task<string> ProductPropertyAsync(Guid productId, string property)
     {
-        var (response, body) = await SendAsync(
+        (HttpResponseMessage response, JsonDocument? body) = await SendAsync(
             HttpMethod.Get,
             $"/bff/web/products/{productId}",
             AliceToken).ConfigureAwait(false);
@@ -230,7 +231,7 @@ public sealed class E2EFixture : IAsyncLifetime
         {
             Ensure(response, System.Net.HttpStatusCode.OK, $"GET /bff/web/products/{productId}");
 
-            var product = body!.RootElement.GetProperty("product");
+            JsonElement product = body!.RootElement.GetProperty("product");
 
             return product.GetProperty(property).GetRawText();
         }
@@ -240,7 +241,7 @@ public sealed class E2EFixture : IAsyncLifetime
     /// <returns>The line count.</returns>
     public async Task<int> CartLinesAsync()
     {
-        var (response, body) = await SendAsync(
+        (HttpResponseMessage response, JsonDocument? body) = await SendAsync(
             HttpMethod.Get,
             "/bff/web/cart",
             AliceToken).ConfigureAwait(false);
@@ -266,7 +267,7 @@ public sealed class E2EFixture : IAsyncLifetime
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminToken);
 
-        using var response = await client.SendAsync(request).ConfigureAwait(false);
+        using HttpResponseMessage response = await client.SendAsync(request).ConfigureAwait(false);
 
         Ensure(response, System.Net.HttpStatusCode.OK, $"PUT {Payment}api/v1/payment/mock/behavior");
     }
@@ -288,7 +289,7 @@ public sealed class E2EFixture : IAsyncLifetime
 
     private static Uri Address(string variable, string fallback)
     {
-        var value = Environment.GetEnvironmentVariable(variable) ?? fallback;
+        string value = Environment.GetEnvironmentVariable(variable) ?? fallback;
 
         return new Uri(value, UriKind.Absolute);
     }
@@ -299,7 +300,7 @@ public sealed class E2EFixture : IAsyncLifetime
 
         try
         {
-            using var response = await probe.GetAsync("/health/ready").ConfigureAwait(false);
+            using HttpResponseMessage response = await probe.GetAsync("/health/ready").ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -329,13 +330,13 @@ public sealed class E2EFixture : IAsyncLifetime
             ["scope"] = "openid",
         });
 
-        using var response = await client
+        using HttpResponseMessage response = await client
             .PostAsync("/realms/shop/protocol/openid-connect/token", form)
             .ConfigureAwait(false);
 
         Ensure(response, System.Net.HttpStatusCode.OK, $"POST {Keycloak}realms/shop/protocol/openid-connect/token");
 
-        using var token = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        using JsonDocument token = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
 
         return token.RootElement.GetProperty("access_token").GetString()!;
     }
