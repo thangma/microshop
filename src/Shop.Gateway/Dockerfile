@@ -3,7 +3,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /source
 
 # Restore the project graph on its own layer, so a source change does not re-restore packages.
-COPY global.json Directory.Build.props Directory.Packages.props ./
+# `.editorconfig` carries the analyzer severities too, so the image must see it.
+COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/Shop.Gateway/Shop.Gateway.csproj src/Shop.Gateway/
 COPY src/Shop.BuildingBlocks/Shop.BuildingBlocks.csproj src/Shop.BuildingBlocks/
 COPY src/Shop.Messages/Shop.Messages.csproj src/Shop.Messages/
