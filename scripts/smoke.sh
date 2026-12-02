@@ -42,8 +42,10 @@ dump_logs() {
 }
 
 fail() {
-    dump_logs
+    # The reason goes first and the evidence after it: Gate B publishes the tail of this log as one
+    # annotation and GitHub truncates it at the end, so the answer must not be the part that is cut.
     printf 'FAIL  %s\n' "$1" >&2
+    dump_logs
     exit 1
 }
 
