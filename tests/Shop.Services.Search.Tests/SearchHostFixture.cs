@@ -1,5 +1,8 @@
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using JasperFx;
@@ -45,6 +48,8 @@ public abstract class SearchHostFixture : IAsyncLifetime
     private WebApplication? _app;
 
     private IHost? _publisher;
+
+    private HttpClient? _management;
 
     public HttpClient Client { get; private set; } = null!;
 
@@ -131,10 +136,22 @@ public abstract class SearchHostFixture : IAsyncLifetime
         Client = _app.GetTestClient();
 
         Bus = await StartPublisherAsync(settings);
+
+        _management = new HttpClient
+        {
+            BaseAddress = new Uri(
+                $"http://{_rabbitmq.Hostname}:{_rabbitmq.GetMappedPublicPort(15672)}",
+                UriKind.Absolute),
+        };
+        _management.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}")));
     }
 
     public async Task DisposeAsync()
     {
+        _management?.Dispose();
+
         if (_publisher is not null)
         {
             await _publisher.StopAsync();
@@ -202,7 +219,42 @@ public abstract class SearchHostFixture : IAsyncLifetime
 
         throw new InvalidOperationException(
             FormattableString.Invariant(
-                $"product {productId} did not appear in '{text}' within {timeout.TotalSeconds} s; last: {last.Items.Count} hit(s)"));
+                $"product {productId} did not appear in '{text}' within {timeout.TotalSeconds} s; last: {last.Items.Count} hit(s); {await DiagnoseAsync()}"));
+    }
+
+    /// <summary>
+    /// What the broker holds when a message did not arrive: whether the queue has a consumer, whether
+    /// anything is waiting in it, and what the dead-letter queue collected.
+    /// </summary>
+    /// <returns>One line for the assertion message.</returns>
+    internal async Task<string> DiagnoseAsync()
+    {
+        if (_management is null)
+        {
+            return "no broker diagnostics";
+        }
+
+        StringBuilder text = new();
+
+        foreach (string queue in new[] { "search", "wolverine-dead-letter-queue" })
+        {
+            using HttpResponseMessage response = await _management.GetAsync($"/api/queues/%2F/{queue}");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                text.Append(FormattableString.Invariant($"{queue}: HTTP {(int)response.StatusCode}; "));
+
+                continue;
+            }
+
+            using JsonDocument parsed = JsonDocument.Parse(
+                await response.Content.ReadAsStringAsync());
+
+            text.Append(FormattableString.Invariant(
+                $"{queue}: ready={parsed.RootElement.GetProperty("messages_ready").GetInt32()} unacked={parsed.RootElement.GetProperty("messages_unacknowledged").GetInt32()} consumers={parsed.RootElement.GetProperty("consumers").GetInt32()}; "));
+        }
+
+        return text.ToString();
     }
 
     /// <summary>Polls the endpoint until the product is gone.</summary>
@@ -254,6 +306,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
             options.UseRabbitMq(new Uri(messaging.BuildAmqpUri())).AutoProvision();
             options.PersistMessagesWithPostgresql(messaging.ConnectionString, messaging.Schema);
             options.Durability.Mode = DurabilityMode.Solo;
+            options.AutoBuildMessageStorageOnStartup = AutoCreate.CreateOrUpdate;
 
             // No handlers at all: a message from here can only leave through the broker.
             options.Discovery.DisableConventionalDiscovery();
