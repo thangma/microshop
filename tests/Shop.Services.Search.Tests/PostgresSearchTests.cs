@@ -19,7 +19,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId,
             "SKU-PG-TRIPOD",
             "Carbon Tripod",
@@ -42,7 +42,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId,
             "SKU-PG-LENS",
             "Prime Lens",
@@ -60,12 +60,12 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-PG-BAG", "Camera Bag", "Fits one body", "bags", 800000m, "VND", 4));
 
         await fixture.WaitForProductAsync(productId, "Camera Bag", _budget);
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-PG-BAG", "Camera Bag Old", "Fits nothing", "bags", 100000m, "VND", 3));
 
         await Task.Delay(TimeSpan.FromSeconds(1));
@@ -80,12 +80,12 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-PG-STRAP", "Neck Strap", "Leather", "bags", 250000m, "VND", 1));
 
         await fixture.WaitForProductAsync(productId, "Neck Strap", _budget);
 
-        await fixture.Bus.PublishAsync(new ProductDeleted(productId, 2));
+        await fixture.PublishAsync(new ProductDeleted(productId, 2));
 
         await fixture.WaitForProductToLeaveAsync(productId, "Neck Strap", _budget);
     }

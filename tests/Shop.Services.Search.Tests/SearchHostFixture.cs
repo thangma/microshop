@@ -56,15 +56,11 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
 
     private WebApplication? _app;
 
-    private IHost? _publisher;
-
     private string? _managementUrl;
 
     private string? _postgresConnectionString;
 
     private readonly TestLogCollector _appLog = new();
-
-    private readonly TestLogCollector _publisherLog = new();
 
     private string? _handlerReport;
 
@@ -158,7 +154,7 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
 
         Client = _app.GetTestClient();
 
-        Bus = await StartPublisherAsync(settings);
+        Bus = _app.Services.GetRequiredService<IMessageBus>();
 
         _postgresConnectionString = _postgres.GetConnectionString();
         _managementUrl = FormattableString.Invariant(
@@ -181,18 +177,11 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
         if (disposing)
         {
             _appLog.Dispose();
-            _publisherLog.Dispose();
         }
     }
 
     public async Task DisposeAsync()
     {
-        if (_publisher is not null)
-        {
-            await _publisher.StopAsync();
-            _publisher.Dispose();
-        }
-
         if (_app is not null)
         {
             await _app.StopAsync();
@@ -213,6 +202,28 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
         {
             await _postgres.DisposeAsync();
         }
+    }
+
+    /// <summary>
+    /// Publishes a message the way another service would: to <c>shop.events</c> under its routing key,
+    /// so it reaches the index only through the broker and the <c>search</c> queue. A second Wolverine
+    /// host would be easier to write, but two hosts in one process share the node identity and the
+    /// handler graph, and the message then arrives with "no known handler".
+    /// </summary>
+    /// <param name="message">The event to publish.</param>
+    /// <returns>A task that completes when RabbitMQ has the message.</returns>
+    internal async Task PublishAsync(object message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        string routingKey = MessagingConventions.RoutingKey(message.GetType());
+        var destination = new Uri(
+            $"rabbitmq://exchange/{MessagingOptions.DefaultExchange}/routing/{routingKey}",
+            UriKind.Absolute);
+
+        ISendEndpoint endpoint = await Bus.EndpointFor(destination);
+
+        await endpoint.SendAsync(message);
     }
 
     /// <summary>Runs one query, the way a client would.</summary>
@@ -299,14 +310,10 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
         text.Append(FormattableString.Invariant($"handler match: {_handlerReport}; "));
         text.Append(FormattableString.Invariant($"app wolverine: {_appLog.Matching("Wolverine", 6)}; "));
         text.Append(FormattableString.Invariant($"app handler: {_appLog.Matching("handler", 3)}; "));
-        text.Append(FormattableString.Invariant($"publisher wolverine: {_publisherLog.Matching("Wolverine", 3)}; "));
         text.Append(await BindingsAsync(management));
         text.Append(await CountAsync(
             "select count(*) from wolverine_search.wolverine_incoming_envelopes",
             "inbox"));
-        text.Append(await CountAsync(
-            "select count(*) from wolverine_publisher.wolverine_outgoing_envelopes",
-            "publisher outbox"));
 
         return text.ToString();
     }
@@ -397,73 +404,4 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
             return $"{label}: {exception.Message}; ";
         }
     }
-
-    private async Task<IMessageBus> StartPublisherAsync(Dictionary<string, string?> settings)
-    {
-        var publisherSettings = new Dictionary<string, string?>(settings, StringComparer.Ordinal)
-        {
-            // Its own schema: the publisher is a different process in production and must not share
-            // the service's inbox tables even here.
-            [MessagingOptions.SectionName + ":Schema"] = "wolverine_publisher",
-        };
-
-        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Configuration.AddInMemoryCollection(publisherSettings);
-        builder.Logging.ClearProviders();
-        builder.Logging.AddProvider(_publisherLog);
-
-        var messaging = new MessagingOptions();
-        builder.Configuration.GetSection(MessagingOptions.SectionName).Bind(messaging);
-        messaging.ConnectionString = builder.Configuration.GetConnectionString(MessagingOptions.ConnectionStringName)
-            ?? string.Empty;
-        builder.Configuration.GetSection(RabbitOptions.SectionName).Bind(messaging.Rabbit);
-
-        builder.Services.AddWolverine(options =>
-        {
-            options.UseRabbitMq(new Uri(messaging.BuildAmqpUri())).AutoProvision();
-            options.PersistMessagesWithPostgresql(messaging.ConnectionString, messaging.Schema);
-            options.Durability.Mode = DurabilityMode.Solo;
-            options.AutoBuildMessageStorageOnStartup = AutoCreate.CreateOrUpdate;
-
-            // No handlers at all: a message from here can only leave through the broker.
-            options.Discovery.DisableConventionalDiscovery();
-            options.PublishToShopEvents<ProductUpserted>();
-            options.PublishToShopEvents<ProductDeleted>();
-        });
-
-        _publisher = builder.Build();
-        await _publisher.StartAsync();
-
-        return _publisher.Services.GetRequiredService<IMessageBus>();
-    }
-}
-
-/// <summary>The OpenSearch-backed service, the default of docs/INFRA.md section 3.</summary>
-public sealed class OpenSearchSearchFixture : SearchHostFixture
-{
-    /// <inheritdoc />
-    protected override string Backend => SearchBackends.OpenSearch;
-}
-
-/// <summary>The PostgreSQL fallback of docs/INFRA.md section 8.</summary>
-public sealed class PostgresSearchFixture : SearchHostFixture
-{
-    /// <inheritdoc />
-    protected override string Backend => SearchBackends.Postgres;
-}
-
-/// <summary>One OpenSearch-backed host for every test class that queries it.</summary>
-[CollectionDefinition(Name)]
-public sealed class OpenSearchSearchGroup : ICollectionFixture<OpenSearchSearchFixture>
-{
-    /// <summary>Collection name.</summary>
-    public const string Name = "search-opensearch";
-}
-
-/// <summary>One PostgreSQL-backed host for the fallback tests.</summary>
-[CollectionDefinition(Name)]
-public sealed class PostgresSearchGroup : ICollectionFixture<PostgresSearchFixture>
-{
-    /// <summary>Collection name.</summary>
-    public const string Name = "search-postgres";
 }

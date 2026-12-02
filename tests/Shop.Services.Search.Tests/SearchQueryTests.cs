@@ -20,7 +20,7 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId,
             "SKU-S8-KEYBOARD",
             "Mechanical Keyboard",
@@ -46,12 +46,12 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-MOUSE", "Wireless Mouse", "Silent clicks", "peripherals", 450000m, "VND", 3));
 
         await fixture.WaitForProductAsync(productId, "Wireless Mouse", _budget);
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-MOUSE", "Wireless Mouse Pro", "Silent clicks, 8k polling", "peripherals", 590000m, "VND", 4));
 
         ProductSearchResponse updated = await WaitForNameAsync(productId, "Wireless Mouse", "Wireless Mouse Pro", _budget);
@@ -64,13 +64,13 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-HEADSET", "Studio Headset", "Closed back", "audio", 1200000m, "VND", 7));
 
         await fixture.WaitForProductAsync(productId, "Studio Headset", _budget);
 
         // The same product, before the change - a reordered or replayed message.
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-HEADSET", "Studio Headset Mk1", "Closed back", "audio", 900000m, "VND", 6));
 
         // Nothing may change, so the check is that the newer name is still the one answered.
@@ -89,12 +89,12 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-WEBCAM", "Streaming Webcam", "1080p, autofocus", "peripherals", 890000m, "VND", 2));
 
         await fixture.WaitForProductAsync(productId, "Streaming Webcam", _budget);
 
-        await fixture.Bus.PublishAsync(new ProductDeleted(productId, 3));
+        await fixture.PublishAsync(new ProductDeleted(productId, 3));
 
         await fixture.WaitForProductToLeaveAsync(productId, "Streaming Webcam", _budget);
     }
@@ -104,7 +104,7 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     {
         var productId = Guid.CreateVersion7();
 
-        await fixture.Bus.PublishAsync(new ProductUpserted(
+        await fixture.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-MONITOR", "Ultrawide Monitor", "34 inch, 144 Hz", "displays", 8900000m, "VND", 1));
 
         await fixture.WaitForProductAsync(productId, "Ultrawide Monitor", _budget);
