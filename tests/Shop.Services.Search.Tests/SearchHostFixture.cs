@@ -61,6 +61,10 @@ public abstract class SearchHostFixture : IAsyncLifetime
 
     private string? _postgresConnectionString;
 
+    private readonly TestLogCollector _appLog = new();
+
+    private readonly TestLogCollector _publisherLog = new();
+
     private string? _managementAuthorization;
 
     public HttpClient Client { get; private set; } = null!;
@@ -127,6 +131,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
         builder.WebHost.UseTestServer();
         builder.Environment.EnvironmentName = Environments.Development;
         builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(_appLog);
         builder.Configuration.AddInMemoryCollection(settings);
         builder.Services.AddProblemDetails();
         builder.Services.AddShopMessaging(builder.Configuration, options =>
@@ -267,6 +272,8 @@ public abstract class SearchHostFixture : IAsyncLifetime
                 $"{queue}: ready={parsed.RootElement.GetProperty("messages_ready").GetInt32()} unacked={parsed.RootElement.GetProperty("messages_unacknowledged").GetInt32()} consumers={parsed.RootElement.GetProperty("consumers").GetInt32()} stats={Stats(parsed.RootElement)}; "));
         }
 
+        text.Append(FormattableString.Invariant($"app log: {_appLog.Tail(8)}; "));
+        text.Append(FormattableString.Invariant($"publisher log: {_publisherLog.Tail(4)}; "));
         text.Append(await BindingsAsync(management));
         text.Append(await CountAsync(
             "select count(*) from wolverine_search.wolverine_incoming_envelopes",
@@ -377,6 +384,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(publisherSettings);
         builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(_publisherLog);
 
         var messaging = new MessagingOptions();
         builder.Configuration.GetSection(MessagingOptions.SectionName).Bind(messaging);
