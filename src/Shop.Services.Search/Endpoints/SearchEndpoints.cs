@@ -7,7 +7,7 @@ namespace Shop.Services.Search.Endpoints;
 internal static class SearchEndpoints
 {
     /// <summary>Largest page a caller may ask for; a bigger one is clamped, not refused.</summary>
-    private const int MaxPageSize = 100;
+    private const int _maxPageSize = 100;
 
     internal static void Map(IEndpointRouteBuilder endpoints)
     {
@@ -30,7 +30,7 @@ internal static class SearchEndpoints
             q?.Trim() ?? string.Empty,
             category?.Trim() ?? string.Empty,
             Math.Max(page ?? 1, 1),
-            Math.Clamp(pageSize ?? 20, 1, MaxPageSize));
+            Math.Clamp(pageSize ?? 20, 1, _maxPageSize));
 
         ProductPage result = await index.SearchAsync(query, cancellationToken).ConfigureAwait(false);
 

@@ -17,7 +17,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
     [Fact]
     public async Task A_published_product_is_searchable_through_full_text_search()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId,
@@ -40,7 +40,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
     [Fact]
     public async Task The_description_is_searchable_too()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId,
@@ -58,7 +58,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
     [Fact]
     public async Task An_older_version_is_ignored()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-PG-BAG", "Camera Bag", "Fits one body", "bags", 800000m, "VND", 4));
@@ -78,7 +78,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
     [Fact]
     public async Task A_deleted_product_leaves_the_table()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-PG-STRAP", "Neck Strap", "Leather", "bags", 250000m, "VND", 1));

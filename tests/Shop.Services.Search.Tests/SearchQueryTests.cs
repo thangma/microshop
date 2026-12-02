@@ -18,7 +18,7 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     [Fact]
     public async Task A_published_product_is_searchable_within_five_seconds()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId,
@@ -44,7 +44,7 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     [Fact]
     public async Task A_newer_version_replaces_the_document()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-MOUSE", "Wireless Mouse", "Silent clicks", "peripherals", 450000m, "VND", 3));
@@ -62,7 +62,7 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     [Fact]
     public async Task An_older_version_is_ignored()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-HEADSET", "Studio Headset", "Closed back", "audio", 1200000m, "VND", 7));
@@ -87,7 +87,7 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     [Fact]
     public async Task A_deleted_product_leaves_the_index()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-WEBCAM", "Streaming Webcam", "1080p, autofocus", "peripherals", 890000m, "VND", 2));
@@ -102,7 +102,7 @@ public sealed class SearchQueryTests(OpenSearchSearchFixture fixture)
     [Fact]
     public async Task The_category_filter_narrows_the_hits()
     {
-        Guid productId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-S8-MONITOR", "Ultrawide Monitor", "34 inch, 144 Hz", "displays", 8900000m, "VND", 1));
