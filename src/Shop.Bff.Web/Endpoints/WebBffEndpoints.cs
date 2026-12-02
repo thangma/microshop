@@ -61,6 +61,26 @@ public static class WebBffEndpoints
             DownstreamForwarding.ForwardAsync(
                 context, DownstreamExtensions.Search, "/api/v1/search/products", cancellationToken));
 
+        // The catalogue's admin surface is a pass-through as well: the smoke test of docs/TESTING.md
+        // section 6 creates its product through the gateway, not around it.
+        RouteGroupBuilder admin = endpoints.MapGroup(_prefix).RequireAuthorization(ShopRoles.AdminPolicy);
+
+        admin.MapPost("/products", (HttpContext context, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, "/api/v1/catalog/products", cancellationToken));
+
+        admin.MapPut("/products/{id:guid}", (HttpContext context, Guid id, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, $"/api/v1/catalog/products/{id}", cancellationToken));
+
+        admin.MapDelete("/products/{id:guid}", (HttpContext context, Guid id, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, $"/api/v1/catalog/products/{id}", cancellationToken));
+
+        admin.MapPut("/products/{id:guid}/stock", (HttpContext context, Guid id, CancellationToken cancellationToken) =>
+            DownstreamForwarding.ForwardAsync(
+                context, DownstreamExtensions.Core, $"/api/v1/catalog/products/{id}/stock", cancellationToken));
+
         // Same prefix, second group: the cart and the orders need a customer token, browsing does not.
         RouteGroupBuilder customer = endpoints.MapGroup(_prefix).RequireAuthorization(ShopRoles.CustomerPolicy);
 

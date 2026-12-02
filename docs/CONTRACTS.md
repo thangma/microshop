@@ -144,7 +144,7 @@ Mock modes: `success` authorizes after `delayMs`; `fail` publishes `PaymentFaile
 
 ### BFF Web (`/bff/web/**`)
 Aggregating: `GET /bff/web/home` (featured products from Catalog + categories), `GET /bff/web/products/{id}` (product + up to 5 recommendations; recommendation failure degrades to an empty list, not an error).
-Pass-through (same request and response as Core/Search): `GET /bff/web/products`, `GET /bff/web/search`, `GET|PUT|DELETE /bff/web/cart...`, `POST /bff/web/cart/checkout`, `GET /bff/web/orders`, `GET /bff/web/orders/{id}`.
+Pass-through (same request and response as Core/Search): `GET /bff/web/products`, `GET /bff/web/search`, `POST|PUT|DELETE /bff/web/products...` (admin, the catalogue's admin surface), `GET|PUT|DELETE /bff/web/cart...`, `POST /bff/web/cart/checkout`, `GET /bff/web/orders`, `GET /bff/web/orders/{id}`.
 
 ### BFF Mobile (`/bff/mobile/**`)
 `GET /bff/mobile/home` and `GET /bff/mobile/products/{id}` return trimmed payloads (id, name, price, thumbnail-less). Also `GET|PUT /bff/mobile/cart...`, `POST /bff/mobile/cart/checkout`, `GET /bff/mobile/orders/{id}`.
