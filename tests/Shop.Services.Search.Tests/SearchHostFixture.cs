@@ -21,8 +21,6 @@ using Shop.Services.Search.Handlers;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
 using Wolverine;
-using Wolverine.Postgresql;
-using Wolverine.RabbitMQ;
 using Xunit;
 
 // Two fixtures, three containers each: running them side by side starves the other suites of memory.
