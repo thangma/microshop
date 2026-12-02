@@ -22,9 +22,9 @@ public sealed class RecommendationQueryTests
     [Fact]
     public async Task S8_A_published_product_is_recommended_to_its_neighbours()
     {
-        Guid keyboardId = Guid.NewGuid();
-        Guid keysId = Guid.NewGuid();
-        Guid gardenId = Guid.NewGuid();
+        var keyboardId = Guid.NewGuid();
+        var keysId = Guid.NewGuid();
+        var gardenId = Guid.NewGuid();
 
         await _fixture.PublishAsync(Product(keyboardId, "Mechanical keyboard with brown switches", "A keyboard for people who type a lot", "Input", 1));
         await _fixture.PublishAsync(Product(keysId, "Mechanical keyboard keycaps", "Replacement keycaps for a mechanical keyboard", "Input", 1));
@@ -51,8 +51,8 @@ public sealed class RecommendationQueryTests
     [Fact]
     public async Task S8_Two_products_with_the_same_text_are_the_same_vector()
     {
-        Guid originalId = Guid.NewGuid();
-        Guid copyId = Guid.NewGuid();
+        var originalId = Guid.NewGuid();
+        var copyId = Guid.NewGuid();
         const string _text = "Ceramic coffee mug, four hundred millilitres";
 
         await _fixture.PublishAsync(Product(originalId, _text, "A mug for coffee", "Kitchen", 1));
@@ -69,9 +69,9 @@ public sealed class RecommendationQueryTests
     [Fact]
     public async Task S8_A_stale_version_never_overwrites_a_newer_one()
     {
-        Guid productId = Guid.NewGuid();
-        Guid witnessId = Guid.NewGuid();
-        Guid markerId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var witnessId = Guid.NewGuid();
+        var markerId = Guid.NewGuid();
 
         await _fixture.PublishAsync(Product(productId, "Travel backpack twenty litres", "A backpack for a short trip", "Travel", 5));
         await _fixture.PublishAsync(Product(witnessId, "Travel backpack rain cover", "A rain cover for a travel backpack", "Travel", 1));
@@ -100,8 +100,8 @@ public sealed class RecommendationQueryTests
     [Fact]
     public async Task S8_A_deleted_product_stops_being_recommended()
     {
-        Guid staysId = Guid.NewGuid();
-        Guid goesId = Guid.NewGuid();
+        var staysId = Guid.NewGuid();
+        var goesId = Guid.NewGuid();
 
         await _fixture.PublishAsync(Product(staysId, "Standing desk oak", "An oak standing desk", "Office", 1));
         await _fixture.PublishAsync(Product(goesId, "Standing desk walnut", "A walnut standing desk", "Office", 1));
@@ -129,7 +129,7 @@ public sealed class RecommendationQueryTests
         using HttpResponseMessage response = await _fixture.Client.GetAsync(
             new Uri($"/api/v1/recommendations/products/{Guid.NewGuid()}", UriKind.Relative));
 
-        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        using JsonDocument problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
 
         problem.RootElement.GetProperty("type").GetString()
             .ShouldBe("https://shop.local/problems/product-not-indexed");
@@ -138,7 +138,7 @@ public sealed class RecommendationQueryTests
     [Fact]
     public async Task The_limit_is_honoured_and_clamped()
     {
-        Guid anchorId = Guid.NewGuid();
+        var anchorId = Guid.NewGuid();
 
         await _fixture.PublishAsync(Product(anchorId, "Wooden pencil set", "Six wooden pencils", "Stationery", 1));
 

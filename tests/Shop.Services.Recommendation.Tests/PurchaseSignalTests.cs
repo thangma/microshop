@@ -21,7 +21,7 @@ public sealed class PurchaseSignalTests
     [Fact]
     public async Task S8_A_confirmed_order_counts_its_units()
     {
-        Guid productId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
 
         await _fixture.PublishAsync(new OrderConfirmed(
             Guid.NewGuid(),
@@ -46,7 +46,7 @@ public sealed class PurchaseSignalTests
     [Fact]
     public async Task S8_Two_orders_accumulate()
     {
-        Guid productId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
 
         await _fixture.PublishAsync(new OrderConfirmed(Guid.NewGuid(), "customer-2", [new OrderedLine(productId, 1)]));
         await _fixture.PublishAsync(new OrderConfirmed(Guid.NewGuid(), "customer-3", [new OrderedLine(productId, 3)]));
@@ -67,9 +67,9 @@ public sealed class PurchaseSignalTests
     {
         // Two products with the same text are equally similar to the anchor; the one that sold must
         // come first. The anchor shares their words so both are its candidates.
-        Guid anchorId = Guid.NewGuid();
-        Guid quietId = Guid.NewGuid();
-        Guid popularId = Guid.NewGuid();
+        var anchorId = Guid.NewGuid();
+        var quietId = Guid.NewGuid();
+        var popularId = Guid.NewGuid();
         const string _text = "Recycled notebook A5, dotted pages";
 
         await _fixture.PublishAsync(Product(anchorId, "Recycled notebook A5 with dotted pages", "Input"));
