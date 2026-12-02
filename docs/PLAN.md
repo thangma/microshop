@@ -100,7 +100,7 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 6 - Search and Recommendation
 
-- [ ] **P6.1 Search service.** Consume `ProductUpserted`/`ProductDeleted` (ignore stale `Version`), index into OpenSearch `products`, query endpoint, plus `Search__Backend=postgres` fallback using PostgreSQL full-text search.
+- [x] **P6.1 Search service.** Consume `ProductUpserted`/`ProductDeleted` (ignore stale `Version`), index into OpenSearch `products`, query endpoint, plus `Search__Backend=postgres` fallback using PostgreSQL full-text search.
   Verify: integration test with OpenSearch container: S8 search part (within 5 s).
 - [ ] **P6.2 Recommendation service.** `IEmbeddingProvider` with `ollama` and deterministic `fake` implementations, pgvector storage, consume product and `OrderConfirmed` events, similarity endpoint.
   Verify: integration tests with the `fake` provider; manual note in PROGRESS for the Ollama path.

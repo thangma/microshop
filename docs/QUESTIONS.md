@@ -200,3 +200,31 @@
 **Reason.** A message with no route is dropped with one log line, so nothing failed loudly: the saga reserved the stock, wrote `Pending`, and stopped. The test suite could not catch it either - `tests/Shop.Modules.Ordering.Tests` hosts the Core modules **and** Payment's handlers in one process, so Wolverine found a local handler for `AuthorizePayment` and never needed a route to the broker. The guard is therefore the smoke test (`B8`), which runs the real two-process topology through the gateway; a unit test cannot see a route that only matters across processes.
 
 **Consequence for CONTRACTS.** No payload or endpoint changed: both commands are already listed with their routing keys. What is new is the rule that the *publisher* declares the route, which is now stated in `docs/CONVENTIONS.md` section 5.
+
+## Q22 - Search talks to OpenSearch over HTTP, not through a client package (P6.1)
+
+**Decision.** `OpenSearchProductIndex` uses an `HttpClient` and the four REST calls the service actually needs: create the index, index a document with `version_type=external_gte`, delete it the same way, and run one `_search`. The request bodies are JSON strings built with `System.Text.Json`.
+
+**Alternatives.** `OpenSearch.Client` (the sanctioned client in CONVENTIONS section 2): it adds a dependency whose version has to match the cluster, and every call it makes here is a four-line JSON document. A typo in a field name would be caught by the compiler with a client and by a test with JSON - and there is a test that indexes, queries, renames and deletes against a real cluster.
+
+**Reason.** The index is written by two callers (product upsert, product delete) and read by one query. Wrapping that in a typed client buys little and costs a version pin the repository cannot verify offline. `external_gte` is what implements the "ignore a stale version" rule of CONTRACTS section 1: the cluster refuses an older version, so a replayed or reordered event is a no-op - the same guarantee the SQL fallback gets from its `WHERE version < excluded.version`.
+
+**Consequence.** The OpenSearch tests start a real `opensearchproject/opensearch` container, which needs `vm.max_map_count=262144`; both workflows set it before the tests run, and INFRA section 8 records the same line for a Linux host.
+
+## Q23 - A host without a DbContext turns the EF transaction middleware off (P6.1)
+
+**Decision.** `AddShopMessaging` takes `entityFrameworkTransactions` (default `true`); Search passes `false`. Every other host keeps the middleware.
+
+**Reason.** The middleware exists so a handler's state change and its outgoing messages commit in one transaction. Search owns no relational state in the OpenSearch mode - it writes an index - so there is nothing to enlist, and a chain that asks for a transaction it cannot get is at best wasted work. The first version of the diagnosis blamed this middleware for the handler never running; that was wrong (see Q24), but the flag is still the honest description of the host.
+
+**Consequence.** A service that later gains a DbContext must flip the flag, and the outbox/inbox tables it uses are Wolverine's own, which work either way.
+
+## Q24 - What a Wolverine handler must look like here, learned the hard way (P6.1)
+
+**Decision.** Handlers are `public static` classes whose **type name ends with `Handler`**, with `public static` methods named `Handle` whose first parameter is the message. Services a handler needs are singletons.
+
+**Evidence.** The first version of `ProductIndexer` was a `sealed` instance class named `ProductIndexer` taking `IProductIndex`. Wolverine logged `Wolverine found no handlers`, the queue was bound and consumed every message, and each one was acked and dropped with `No known handler for Shop.Messages.Catalog.ProductUpserted` - four red CI runs and three dead ends before the evidence pointed at discovery rather than routing (bindings were correct, queue counters showed `publish=3/deliver_get=3/ack=3`). Renaming the type was what turned discovery on. The second failure was reported honestly by Wolverine: `Frame chain is being re-arranged, tried to set MessageFrame as the 'Next' property on GetServiceFromScopedContainerFrame`, which is what happens when the handler's dependency comes from the scoped container - the fix is the singleton registration of `IProductIndex`.
+
+**Alternatives.** Keeping an instance handler and registering it explicitly: Wolverine cannot take a static class as a type argument (`IncludeType<T>()` does not compile for one), so the convention is the only lever. A scoped index built per message: it holds no per-message state, and an `HttpClient` plus a connection pool are both designed to be shared.
+
+**Consequence for tests.** A missing handler is invisible at the queue: the listener still acks. Both the S8 tests and the smoke test therefore assert the *index*, never the queue depth, and the test fixture prints the host's own log lines, the queue counters and the inbox count in the assertion message.

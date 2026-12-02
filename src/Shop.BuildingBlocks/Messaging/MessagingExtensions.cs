@@ -70,9 +70,9 @@ public static class MessagingExtensions
             options.Durability.Mode = DurabilityMode.Solo;
 
             // A handler's state change and its outgoing messages commit together (CONVENTIONS 5). A
-            // service that has no DbContext at all - Search, whose only state is an index - cannot use
-            // the middleware: Wolverine refuses to build a handler chain for a handler without one, and
-            // reports the message type as unhandled instead of failing loudly (docs/QUESTIONS.md Q23).
+            // host with no DbContext at all - Search, whose only state is an index it writes directly -
+            // has nothing to enlist in that transaction, so it turns the middleware off instead of
+            // paying for a chain it cannot use (docs/QUESTIONS.md Q23).
             if (entityFrameworkTransactions)
             {
                 options.UseEntityFrameworkCoreTransactions();
