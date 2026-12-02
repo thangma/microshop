@@ -35,7 +35,9 @@ jobs:
   gate-b:
     name: ${{ inputs.gate == 'both' && 'gate 2 (A and B)' || 'gate B (runtime)' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # `gate=both` runs Gate A (the container-backed test suites) and then Gate B (the whole stack,
+    # including the OpenSearch cluster and the Ollama model pull) in one job; 30 minutes was not enough.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v7

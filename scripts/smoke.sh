@@ -155,6 +155,35 @@ poll_cart() {
     fail "$what: the cart holds $count item(s) after $POLL_SECONDS s, expected $expected - $(body_of "$answer")"
 }
 
+# create_product <token> <name prefix> <price> <onHand>: creates a product through the gateway and
+# leaves the answer in CREATED_PRODUCT and its SKU in CREATED_SKU. A 503 means the BFF spent its
+# whole budget of `Downstreams:TimeoutSeconds` (5 s) without an answer from Core, which happens on a
+# loaded or freshly started container (docs/INFRA.md section 8); the retry uses a new SKU, so a first
+# attempt that did land cannot collide with it.
+CREATED_PRODUCT=""
+CREATED_SKU=""
+create_product() {
+    local token=$1 prefix=$2 price=$3 on_hand=$4
+    local attempt answer status sku
+    for attempt in 1 2 3 4; do
+        sku="$prefix-$(date +%s)-$RANDOM"
+        answer=$(api "$token" POST "$GATEWAY_URL/bff/web/products" \
+            "{\"sku\":\"$sku\",\"name\":\"$prefix $sku\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":$price,\"currency\":\"VND\",\"onHand\":$on_hand}")
+        status=$(status_of "$answer")
+        if [[ $status == 201 ]]; then
+            CREATED_PRODUCT=$(body_of "$answer")
+            CREATED_SKU=$sku
+            return 0
+        fi
+        if [[ $status != 503 ]]; then
+            fail "admin creates a product: expected HTTP 201, got $status - $(body_of "$answer")"
+        fi
+        printf 'retry  creating %s answered 503 on attempt %d: %s\n' "$sku" "$attempt" "$(body_of "$answer")" >&2
+        sleep 3
+    done
+    fail "admin creates a product: still 503 after 4 attempts - $(body_of "$answer")"
+}
+
 status_of() { printf '%s' "${1%%$'\t'*}"; }
 body_of() { printf '%s' "${1#*$'\t'}"; }
 
@@ -246,12 +275,10 @@ available=$(api "$ADMIN_TOKEN" GET "$PAYMENT_URL/api/v1/payment/mock/behavior")
 payment_available=1
 [[ $(status_of "$available") == 200 ]] || fail "the payment mock did not answer: $(status_of "$available")"
 
-sku="SMOKE-$(date +%s)-$RANDOM"
-created=$(api "$ADMIN_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
-    "{\"sku\":\"$sku\",\"name\":\"Smoke coffee $sku\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":125000,\"currency\":\"VND\",\"onHand\":25}")
-expect_status "$created" 201 'admin creates a product'
-product_id=$(body_of "$created" | json '.id')
-[[ -n $product_id ]] || fail "the created product has no id: $(body_of "$created")"
+create_product "$ADMIN_TOKEN" Smoke-coffee 125000 25
+sku=$CREATED_SKU
+product_id=$(printf '%s' "$CREATED_PRODUCT" | json '.id')
+[[ -n $product_id ]] || fail "the created product has no id: $CREATED_PRODUCT"
 pass "admin created product $sku ($product_id) through the gateway"
 
 # 2b. S8: the product is searchable, and its page recommends a neighbour ---------------------
@@ -259,10 +286,7 @@ search_for "$ALICE_TOKEN" "$sku"
 search_names=$(printf '%s' "$SEARCHED" | json_length '.items')
 pass "S8: '$sku' is in search ($search_names item(s)) within $SEARCH_SECONDS s"
 
-twin_sku="$sku-twin"
-created_twin=$(api "$ADMIN_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
-    "{\"sku\":\"$twin_sku\",\"name\":\"Smoke coffee $sku twin\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":135000,\"currency\":\"VND\",\"onHand\":5}")
-expect_status "$created_twin" 201 'admin creates a similar product'
+create_product "$ADMIN_TOKEN" "Smoke-coffee-$sku-twin" 135000 5
 pass 'admin created a similar product for the recommendation'
 
 recommend_for "$ALICE_TOKEN" "$product_id"
@@ -314,11 +338,10 @@ switched=$(api "$ADMIN_TOKEN" PUT "$PAYMENT_URL/api/v1/payment/mock/behavior" '{
 expect_status "$switched" 200 'admin switches the payment mock to fail'
 pass 'the payment mock is in fail mode'
 
-sku_fail="SMOKE-FAIL-$(date +%s)-$RANDOM"
-created_fail=$(api "$ADMIN_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
-    "{\"sku\":\"$sku_fail\",\"name\":\"Smoke failure $sku_fail\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":99000,\"currency\":\"VND\",\"onHand\":10}")
-expect_status "$created_fail" 201 'admin creates a second product'
-product_fail=$(body_of "$created_fail" | json '.id')
+create_product "$ADMIN_TOKEN" Smoke-failure 99000 10
+sku_fail=$CREATED_SKU
+product_fail=$(printf '%s' "$CREATED_PRODUCT" | json '.id')
+[[ -n $product_fail ]] || fail "the second created product has no id: $CREATED_PRODUCT"
 
 added_fail=$(api "$ALICE_TOKEN" PUT "$GATEWAY_URL/bff/web/cart/items/$product_fail" '{"quantity":3}')
 expect_status "$added_fail" 200 'alice adds the failing product to the cart'
