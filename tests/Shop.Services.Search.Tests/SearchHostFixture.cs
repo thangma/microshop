@@ -405,3 +405,33 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
         }
     }
 }
+
+/// <summary>The OpenSearch-backed service, the default of docs/INFRA.md section 3.</summary>
+public sealed class OpenSearchSearchFixture : SearchHostFixture
+{
+    /// <inheritdoc />
+    protected override string Backend => SearchBackends.OpenSearch;
+}
+
+/// <summary>The PostgreSQL fallback of docs/INFRA.md section 8.</summary>
+public sealed class PostgresSearchFixture : SearchHostFixture
+{
+    /// <inheritdoc />
+    protected override string Backend => SearchBackends.Postgres;
+}
+
+/// <summary>One OpenSearch-backed host for every test class that queries it.</summary>
+[CollectionDefinition(Name)]
+public sealed class OpenSearchSearchGroup : ICollectionFixture<OpenSearchSearchFixture>
+{
+    /// <summary>Collection name.</summary>
+    public const string Name = "search-opensearch";
+}
+
+/// <summary>One PostgreSQL-backed host for the fallback tests.</summary>
+[CollectionDefinition(Name)]
+public sealed class PostgresSearchGroup : ICollectionFixture<PostgresSearchFixture>
+{
+    /// <summary>Collection name.</summary>
+    public const string Name = "search-postgres";
+}
