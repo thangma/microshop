@@ -1,0 +1,25 @@
+# Custom metrics for the messaging panels (docs/INFRA.md section 6), read by
+# prometheuscommunity/postgres-exporter through PG_EXPORTER_EXTEND_QUERY_PATH.
+#
+# The counts come from `pg_stat_user_tables` rather than from the Wolverine tables themselves: the
+# table names are Wolverine's to change, and a dashboard that breaks when a framework renames a table
+# is worse than a dashboard that reports an estimate. `n_live_tup` is the planner's estimate, which
+# the statistics collector refreshes asynchronously - right for a backlog gauge, wrong for billing.
+shop_messaging:
+  query: |
+    SELECT
+      coalesce(sum(n_live_tup) FILTER (WHERE relname LIKE '%outgoing%'), 0) AS outbox_pending,
+      coalesce(sum(n_live_tup) FILTER (WHERE relname LIKE '%incoming%'), 0) AS inbox_pending,
+      coalesce(sum(n_live_tup) FILTER (WHERE relname LIKE '%dead%'), 0) AS dead_letters
+    FROM pg_stat_user_tables
+    WHERE schemaname LIKE 'wolverine\_%'
+  metrics:
+    - outbox_pending:
+        usage: "GAUGE"
+        description: "Envelopes committed with their handler's state change and not yet published"
+    - inbox_pending:
+        usage: "GAUGE"
+        description: "Inbound envelopes received and not yet acknowledged"
+    - dead_letters:
+        usage: "GAUGE"
+        description: "Envelopes Wolverine gave up on"

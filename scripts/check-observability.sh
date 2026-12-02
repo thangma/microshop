@@ -111,6 +111,33 @@ for target in json.load(sys.stdin)["data"]["activeTargets"]:
 ')
 fi
 
+# --- the provisioned dashboards, P7.3 ----------------------------------------------------------
+#
+# A dashboard that is not in the API is not provisioned, and a panel whose metric does not exist
+# renders "No data" forever without anyone noticing. Both are checked here: the two dashboards by
+# title, and the outbox metric by name.
+printf 'grafana dashboards\n'
+search=$(curl -fsS -m 10 -u "$GRAFANA_USER:$GRAFANA_PASSWORD" \
+    "$GRAFANA_URL/api/search?type=dash-db" 2>/dev/null) || search=""
+for title in "Shop - request rate, errors and duration" "Shop - outbox, queues and dead letters"; do
+    if printf '%s' "$search" | grep -qF "\"title\":\"$title\""; then
+        ok "the dashboard '$title' is provisioned"
+    else
+        bad "the dashboard '$title' is missing"
+        printf '      %s\n' "$(printf '%s' "$search" | cut -c1-300)" >&2
+    fi
+done
+
+printf 'the messaging panels have data\n'
+outbox=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
+    --data-urlencode 'query=count(shop_messaging_outbox_pending)' 2>/dev/null) || outbox=""
+if printf '%s' "$outbox" | grep -q '"value":\["'; then
+    ok "the outbox backlog gauge is scraped from postgres-exporter"
+else
+    bad "the outbox backlog gauge is missing (deploy/postgres-exporter/queries.yaml)"
+    printf '      %s\n' "$(printf '%s' "$outbox" | cut -c1-300)" >&2
+fi
+
 # --- instrumentation, P7.2 ---------------------------------------------------------------------
 #
 # Everything below needs a request to have gone through the stack, which is why B9 runs after the

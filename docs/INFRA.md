@@ -123,7 +123,11 @@ Verified by `./scripts/check-keycloak.sh` as Gate B step `B4`: it waits for the 
 
 ## 6. Observability pipeline (profile `obs`)
 
-Apps send OTLP to `otel-collector`. Collector exports traces to Tempo, metrics to Prometheus (via its exporter endpoint that Prometheus scrapes), logs to Loki. Grafana is provisioned from files (datasources for Prometheus, Tempo, Loki; trace-to-logs link by `trace_id`; dashboards in `deploy/grafana/provisioning/dashboards`). Required dashboards: request rate/errors/duration per service, outbox backlog, RabbitMQ queue depth and DLQ depth.
+Apps send OTLP (traces, metrics **and logs**) to `otel-collector`. Collector exports traces to Tempo, metrics to Prometheus (via its exporter endpoint that Prometheus scrapes, `resource_to_telemetry_conversion` on so the service name becomes a label), logs to Loki over the collector's `otlphttp` exporter - Loki 3 ingests OTLP natively, and the distribution removed its own `loki` exporter in v0.131.0. The collector's `transform` processor appends `trace_id=<id>` to every log body, because Loki keeps OTLP attributes as structured metadata and a `|=` filter cannot see those.
+
+Prometheus scrapes four things: the collector (`:8889`), the broker's Prometheus plugin (`rabbitmq_prometheus`, `:15692`, queue and dead-letter depth), `postgres-exporter` (`:9187`, the outbox/inbox/dead-letter backlog from `pg_stat_user_tables` via `deploy/postgres-exporter/queries.yaml`), and the three backends themselves.
+
+Grafana is provisioned from files: datasources for Prometheus, Tempo and Loki (trace-to-logs link by `trace_id`, and a Loki derived field that turns the id into a Tempo link), and the dashboards in `deploy/grafana/dashboards` - `shop-golden-signals` (request rate, errors and duration per service) and `shop-messaging` (outbox backlog, queue depth, dead letters).
 
 ## 7. Resource budget (approximate)
 

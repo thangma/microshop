@@ -211,6 +211,32 @@ services:
       start_period: 20s
     mem_limit: 512m
 
+  # Queue depth is not visible from inside the apps, so the outbox and dead-letter backlog of
+  # docs/INFRA.md section 6 is read from PostgreSQL's own table statistics
+  # (deploy/postgres-exporter/queries.yaml) rather than guessed from a Wolverine log line.
+  postgres-exporter:
+    <<: *defaults
+    image: prometheuscommunity/postgres-exporter:v0.18.1
+    profiles: ["obs"]
+    environment:
+      DATA_SOURCE_NAME: "postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/${POSTGRES_DB:-shop}?sslmode=disable"
+      PG_EXPORTER_EXTEND_QUERY_PATH: /etc/postgres-exporter/queries.yaml
+      PG_EXPORTER_AUTO_DISCOVER_DATABASES: "false"
+    volumes:
+      - ./postgres-exporter/queries.yaml:/etc/postgres-exporter/queries.yaml:ro
+    ports:
+      - "9187:9187"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9187/metrics > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 10s
+    mem_limit: 128m
+
   prometheus:
     <<: *defaults
     image: prom/prometheus:v3.16.0
