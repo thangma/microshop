@@ -74,6 +74,14 @@ public sealed class OrderingModule : IShopModule
         options.PublishToShopEvents<OrderConfirmed>();
         options.PublishToShopEvents<OrderCancelled>();
 
+        // The two commands that leave this process: Payment runs in its own container, so nothing here
+        // has a handler for them and Wolverine needs to be told where they go - a message without a
+        // route is dropped with a log line nobody reads, which is how every checkout sat in `Pending`
+        // while the same flow passed in the tests, where Payment's handlers live in the same host
+        // (docs/QUESTIONS.md Q21).
+        options.PublishToShopEvents<AuthorizePayment>();
+        options.PublishToShopEvents<VoidPayment>();
+
         // The two timers of the saga never leave this process, so they are routed to the local queue:
         // a message with no route is scheduled and then dropped, which is a silent way to lose the
         // deadline an order is waiting on.

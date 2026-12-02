@@ -180,3 +180,93 @@
 **Reason.** One section of configuration describes the topology, and every host reads only the subset it needs (the validator skips blank addresses, and the gateway throws only when *its* two are missing). Options are resolved lazily, so a host - and the test fixture - may add configuration at any point before the first request. The guard is a `RequiresCustomer(path)` predicate rather than a route table, so the same rule holds for `/bff/web/cart`, `/bff/mobile/cart` and the order paths without listing them twice.
 
 **Pin.** `Yarp.ReverseProxy` 2.3.0 (MIT, the version the upstream repository tags as newest; CONVENTIONS section 2 already names YARP as the gateway library).
+
+## Q20 - The shared messaging schema is writable by every module role (phase-5 gate)
+
+**Decision.** `deploy/postgres/init/01-init.sh` grants `SELECT, INSERT, UPDATE, DELETE` on every table of `wolverine_core` (and `USAGE, SELECT` on its sequences) to `catalog_app`, `cart_app` and `ordering_app`, and the same rights are attached to future tables through `ALTER DEFAULT PRIVILEGES` for all four roles that may create them. `scripts/check-db-boundaries.sh` asserts the privileges as part of Gate B step `B3`.
+
+**Alternatives.** One messaging connection for the whole Core host (a single `core_app` role used by every module): it removes the grant question, and it breaks the rule this project spends a whole scenario (`S10`) proving - a module that can write another module's schema can also read it, and the boundary becomes a convention instead of a permission. A private `wolverine_<module>` schema per module: three outbox/inbox/saga schemas inside one PostgreSQL database, three sets of tables to migrate and a saga that would still live in one of them; the extra isolation buys nothing, because the shared schema holds no business data.
+
+**Reason.** The saga, the outbox and the inbox live in `wolverine_core` and a handler writes them **with its own connection** (`[Transactional(typeof(CatalogDbContext))]`, `AddDbContextWithWolverineIntegration`). `USAGE` on the schema is not a right to touch a table somebody else created, and the tables are created by whoever runs first (`core_app`), long after the init script. The failure mode is invisible in the test suite: the integration tests connect to Testcontainers as a superuser, so only a container run shows it. It did - `catalog.reserve-stock` was dead-lettered and every checkout stayed `Pending` - which is why the check now lives in `B3`, next to the boundary assertions it must not weaken.
+
+**Consequence for dev machines.** The grants are applied by the init script, i.e. on first boot of an empty volume. A stack whose volume predates this change keeps the old grants; `docker compose ... down -v` then `up --wait` recreates it (recorded in `docs/INFRA.md` section 8).
+
+## Q21 - Ordering declares the routes of the commands it sends to another process (phase-5 gate)
+
+**Decision.** `OrderingModule.ConfigureMessaging` calls `options.PublishToShopEvents<AuthorizePayment>()` and `options.PublishToShopEvents<VoidPayment>()`, so both commands are published to `shop.events` under `payment.authorize-payment` / `payment.void-payment` and land in the `payment` queue through the binding the Payment service declares.
+
+**Alternatives.** `ToRabbitQueue("payment")` - publishing straight into the queue bypasses the topic exchange that `docs/CONTRACTS.md` section 1 documents for every message, and it would make the queue name a second source of truth. Declaring the route only in the Payment service (the previous state): routing rules are **per process**, and the Payment service declaring where its own commands go says nothing about the Core host that publishes them.
+
+**Reason.** A message with no route is dropped with one log line, so nothing failed loudly: the saga reserved the stock, wrote `Pending`, and stopped. The test suite could not catch it either - `tests/Shop.Modules.Ordering.Tests` hosts the Core modules **and** Payment's handlers in one process, so Wolverine found a local handler for `AuthorizePayment` and never needed a route to the broker. The guard is therefore the smoke test (`B8`), which runs the real two-process topology through the gateway; a unit test cannot see a route that only matters across processes.
+
+**Consequence for CONTRACTS.** No payload or endpoint changed: both commands are already listed with their routing keys. What is new is the rule that the *publisher* declares the route, which is now stated in `docs/CONVENTIONS.md` section 5.
+
+## Q22 - Search talks to OpenSearch over HTTP, not through a client package (P6.1)
+
+**Decision.** `OpenSearchProductIndex` uses an `HttpClient` and the four REST calls the service actually needs: create the index, index a document with `version_type=external_gte`, delete it the same way, and run one `_search`. The request bodies are JSON strings built with `System.Text.Json`.
+
+**Alternatives.** `OpenSearch.Client` (the sanctioned client in CONVENTIONS section 2): it adds a dependency whose version has to match the cluster, and every call it makes here is a four-line JSON document. A typo in a field name would be caught by the compiler with a client and by a test with JSON - and there is a test that indexes, queries, renames and deletes against a real cluster.
+
+**Reason.** The index is written by two callers (product upsert, product delete) and read by one query. Wrapping that in a typed client buys little and costs a version pin the repository cannot verify offline. `external_gte` is what implements the "ignore a stale version" rule of CONTRACTS section 1: the cluster refuses an older version, so a replayed or reordered event is a no-op - the same guarantee the SQL fallback gets from its `WHERE version < excluded.version`.
+
+**Consequence.** The OpenSearch tests start a real `opensearchproject/opensearch` container, which needs `vm.max_map_count=262144`; both workflows set it before the tests run, and INFRA section 8 records the same line for a Linux host.
+
+## Q23 - A host without a DbContext turns the EF transaction middleware off (P6.1)
+
+**Decision.** `AddShopMessaging` takes `entityFrameworkTransactions` (default `true`); Search passes `false`. Every other host keeps the middleware.
+
+**Reason.** The middleware exists so a handler's state change and its outgoing messages commit in one transaction. Search owns no relational state in the OpenSearch mode - it writes an index - so there is nothing to enlist, and a chain that asks for a transaction it cannot get is at best wasted work. The first version of the diagnosis blamed this middleware for the handler never running; that was wrong (see Q24), but the flag is still the honest description of the host.
+
+**Consequence.** A service that later gains a DbContext must flip the flag, and the outbox/inbox tables it uses are Wolverine's own, which work either way.
+
+## Q24 - What a Wolverine handler must look like here, learned the hard way (P6.1)
+
+**Decision.** Handlers are `public static` classes whose **type name ends with `Handler`**, with `public static` methods named `Handle` whose first parameter is the message. Services a handler needs are singletons.
+
+**Evidence.** The first version of `ProductIndexer` was a `sealed` instance class named `ProductIndexer` taking `IProductIndex`. Wolverine logged `Wolverine found no handlers`, the queue was bound and consumed every message, and each one was acked and dropped with `No known handler for Shop.Messages.Catalog.ProductUpserted` - four red CI runs and three dead ends before the evidence pointed at discovery rather than routing (bindings were correct, queue counters showed `publish=3/deliver_get=3/ack=3`). Renaming the type was what turned discovery on. The second failure was reported honestly by Wolverine: `Frame chain is being re-arranged, tried to set MessageFrame as the 'Next' property on GetServiceFromScopedContainerFrame`, which is what happens when the handler's dependency comes from the scoped container - the fix is the singleton registration of `IProductIndex`.
+
+**Alternatives.** Keeping an instance handler and registering it explicitly: Wolverine cannot take a static class as a type argument (`IncludeType<T>()` does not compile for one), so the convention is the only lever. A scoped index built per message: it holds no per-message state, and an `HttpClient` plus a connection pool are both designed to be shared.
+
+**Consequence for tests.** A missing handler is invisible at the queue: the listener still acks. Both the S8 tests and the smoke test therefore assert the *index*, never the queue depth, and the test fixture prints the host's own log lines, the queue counters and the inbox count in the assertion message.
+
+## Q25 - Two embedding providers, and the two ways the real one fails (P6.2)
+
+**Decision.** `IEmbeddingProvider` has two implementations. `Embeddings__Provider=fake` (the default in tests and on a machine without profile `ai`) hashes each lowercased word of the text with SHA-256, adds `+1` or `-1` - decided by another bit of the same digest - into that word's bucket, and normalises the result. `Embeddings__Provider=ollama` posts the text to `/api/embeddings` with `nomic-embed-text` and 768 dimensions.
+
+**Alternatives.** Running the real model in tests: it needs profile `ai`, a model pull and minutes on a CPU, and it makes an expectation like "the keycaps product is the nearest neighbour" a statement about a model rather than about the query. A constant or random vector for the fake: with one vector for everything, every product is equally near every product, so a broken `ORDER BY`, a missing `WHERE product_id <> @product_id` or an inverted distance would all pass. A random vector is not reproducible across processes, which the two hosts of a test run must be.
+
+**Reason.** The fake has to be *word-sensitive* for the tests to mean anything. The S8 test asks for the neighbours of a mechanical keyboard and expects the keycaps first and a garden watering can last - in the 64-dimension vector the tests use, those similarities are 0.615 and 0.049, both computed from the same hash function, so the assertion is arithmetic, not taste. The tie-break test gives two products the *same* text, which makes their vectors identical and leaves the popularity term as the only thing that can order them: that test fails if the fake is not deterministic.
+
+**Two failure modes are guarded where they happen.** `/api/embeddings` loads the model into memory on the first call after a restart, so the named client's timeout is `Ollama__TimeoutSeconds` (120 s), not the 15 s the OpenSearch client uses. And the vector column is created with the configured width, so a model change without a matching `Embeddings__Dimensions` would otherwise fail inside PostgreSQL with a cast error that names neither number; `OllamaEmbeddingProvider` compares the length the model returned with the configured width and throws naming both.
+
+**Consequence.** The width is baked into `reco.product_vectors` (`CREATE TABLE IF NOT EXISTS` will not alter it), so switching model or provider on a volume that already holds vectors needs `docker compose ... down -v`, exactly like the grant change of Q20. The manual note in PROGRESS records the real-model path, which no automated test covers.
+
+## Q26 - The smoke test polls the cart instead of reading it once (P6.3)
+
+**Decision.** After the order reaches `Confirmed`, and again after `Cancelled`, `scripts/smoke.sh` polls `GET /bff/web/cart` until it holds the expected number of items (`poll_cart`), instead of reading it once and asserting.
+
+**Alternatives.** Reading the cart immediately: that is what the script did, and the first full phase-6 stack lost the race - the order carried `Confirmed` while the cart was still `CheckingOut` with its two items. Waiting on the broker instead (an inbox row, a queue depth) would test the transport, not what a customer sees.
+
+**Reason.** `OrderConfirmed` and `OrderCancelled` reach Cart through the broker, and the order's own status is written by Ordering before that message is consumed anywhere. A confirmed order and a cleared cart are therefore *eventually* consistent, not atomically consistent, and the window is wider the busier the stack is - the phase-6 stack runs OpenSearch, Ollama holding a model and two more services on four cores, which is exactly when the assertion fired. Nothing in the design claims the two happen together, so the test must not require it.
+
+**Consequence.** Every cross-service assertion in the smoke script now has a deadline and a reason: the order (as before), the search hit (10 s per S8), the neighbours (60 s, they need an embedding) and the cart (`POLL_SECONDS`, 90 s). The failure message keeps the last body it saw, so a timeout still says what the cart actually contained.
+
+## Q27 - A confirmed order spends its reservation under a row lock (P6.3)
+
+**Decision.** `Handle(OrderConfirmed, ...)` (and `Handle(ReleaseStock, ...)`, for symmetry) locks the order's `Reserved` rows with `SELECT ... FOR UPDATE` before deciding what to spend.
+
+**Evidence.** The combined phase-A-then-B gate failed the smoke test with `the stock did not decrease by 2: onHand is 21, expected 23` while `orders: Confirmed=1` and no reservations were left. One order of two units had taken four off the shelf. The handler read the holds, saw `Reserved`, decremented `on_hand`, and set them `Committed` - and a second, overlapping delivery of the same `OrderConfirmed` read the same `Reserved` rows before the first transaction committed and did it all again. Wolverine is at-least-once: a slow ack under load (the phase-6 stack runs OpenSearch, Ollama and seven app containers on four cores) is enough to deliver the message twice, and two deliveries on two connections are two transactions.
+
+**Alternatives.** Relying on "a replay does nothing", which is true for a replay that *follows* the first delivery and false for one that overlaps it - the comment in the handler described the sequential case only. A unique event id in an inbox would stop a redelivery of the same envelope; it would not stop two different envelopes for the same order (the saga can confirm once, but the guard should not depend on that). `UPDATE ... WHERE state = 'Reserved' RETURNING` would work too, but the handler needs the quantities per product before it can price the movement, so the lock is the smaller change.
+
+**Consequence.** The behaviour the docs already promised is now what the code does, and a test proves it: `OrderConfirmed_TwoDeliveriesAtOnce_SpendTheUnitsOnce` runs the handler twice on two connections with their own transactions and asserts `on_hand` fell by two, not four. `ReserveStock` has the same shape and the same risk, but a duplicate reservation insert collides on the `(order_id, product_id)` primary key, so it dead-letters instead of overselling; it is left as it is.
+
+## Q28 - The Wolverine meter is matched by wildcard, and logs go out over OTLP (P7.2)
+
+**Decision.** `AddShopTelemetry` matches Wolverine with `AddMeter("Wolverine*")` and `AddSource("Wolverine")`, and the hosts export their logs through the same OTLP endpoint as their traces and metrics (`ILoggingBuilder.AddOpenTelemetry`), rather than through a second agent.
+
+**Alternatives.** `AddMeter("Wolverine")` reads as the obvious name and matches nothing: Wolverine names its meter `Wolverine:{ServiceName}`, so the only exact value would be `Wolverine:shop-core`, and that list would have to be maintained per host. Exporting logs through Promtail or Filebeat would add a container and a mount per host and would still have to join on a trace id that OTLP already carries for free.
+
+**Reason.** The trace of a checkout crosses process boundaries twice: over HTTP (gateway to BFF to core) and over the broker (core to payment, through an `Envelope`). ASP.NET and `HttpClient` instrumentation cover the first hop; the `Wolverine` activity source is what carries the context through the second, so without `AddSource("Wolverine")` the payment spans of a checkout belong to a trace of their own and the "one trace" the dashboards promise cannot exist. The same is true for the metrics: `wolverine-messages-sent`, `-succeeded`, `-execution-time` and `-dead-letter-queue` are the numbers behind the outbox and dead-letter panels of INFRA section 6.
+
+**Consequence.** Loki keeps OTLP attributes as structured metadata, which a `|=` filter cannot see, so the collector's `transform` processor appends `trace_id=<id>` to every log line (commit `bc8e303`). That is the string Grafana's trace-to-logs link and B9 search for, so the correlation is verified by looking for the trace id of a real checkout, not by checking that the field exists somewhere. B9 also asserts that Prometheus holds at least one `wolverine_*` series and that one trace contains spans from gateway, bff-web, core and payment.

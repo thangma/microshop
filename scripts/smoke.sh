@@ -20,6 +20,10 @@ GATEWAY_URL="${GATEWAY_URL:-http://localhost:8080}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:5103}"
 POLL_SECONDS="${POLL_SECONDS:-90}"
 POLL_INTERVAL="${POLL_INTERVAL:-1}"
+# S8 of docs/TESTING.md section 5: a created product is searchable within 5 s; its neighbours need
+# an embedding, which the real model computes in a second or two and a cold one in longer.
+SEARCH_SECONDS="${SEARCH_SECONDS:-10}"
+RECO_SECONDS="${RECO_SECONDS:-60}"
 
 step=0
 
@@ -50,7 +54,7 @@ dump_logs() {
     [[ -f "$ROOT/deploy/.env" ]] && env_file=(--env-file "$ROOT/deploy/.env")
     # compose hides a service that is not in an enabled profile, and `logs` is no exception.
     local -a compose=(docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml"
-        --profile core --profile apps --profile search --profile ai)
+        --profile core --profile apps --profile search --profile ai --profile obs)
     local service
     for service in payment core; do
         "${compose[@]}" logs --no-color --tail=25 "$service" 2>&1 | tail -3
@@ -119,6 +123,67 @@ print(len(value))
     fi
 }
 
+# json_array_length: the number of elements of a top-level JSON array (`jq "() | length"` is a
+# syntax error, which is how the first phase-6 S8 step failed).
+json_array_length() {
+    if command -v jq >/dev/null 2>&1; then
+        jq -r 'length'
+    else
+        python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'
+    fi
+}
+
+# poll_cart <token> <expected item count> <what>: polls GET /bff/web/cart until it holds that many
+# items, and leaves the answer in POLLED_CART. The cart reacts to `OrderConfirmed` and
+# `OrderCancelled` asynchronously, so reading it right after the order changed its status is a race
+# the first phase-6 gate lost (docs/QUESTIONS.md Q26).
+POLLED_CART=""
+poll_cart() {
+    local token=$1 expected=$2 what=$3
+    local deadline=$((SECONDS + POLL_SECONDS)) answer status count
+    while ((SECONDS < deadline)); do
+        answer=$(api "$token" GET "$GATEWAY_URL/bff/web/cart")
+        status=$(status_of "$answer")
+        [[ $status == 200 ]] || fail "$what: GET /bff/web/cart answered $status - $(body_of "$answer")"
+        count=$(body_of "$answer" | json_length '.items')
+        if [[ $count == "$expected" ]]; then
+            POLLED_CART=$(body_of "$answer")
+            return 0
+        fi
+        sleep "$POLL_INTERVAL"
+    done
+    fail "$what: the cart holds $count item(s) after $POLL_SECONDS s, expected $expected - $(body_of "$answer")"
+}
+
+# create_product <token> <name prefix> <price> <onHand>: creates a product through the gateway and
+# leaves the answer in CREATED_PRODUCT and its SKU in CREATED_SKU. A 503 means the BFF spent its
+# whole budget of `Downstreams:TimeoutSeconds` (5 s) without an answer from Core, which happens on a
+# loaded or freshly started container (docs/INFRA.md section 8); the retry uses a new SKU, so a first
+# attempt that did land cannot collide with it.
+CREATED_PRODUCT=""
+CREATED_SKU=""
+create_product() {
+    local token=$1 prefix=$2 price=$3 on_hand=$4
+    local attempt answer status sku
+    for attempt in 1 2 3 4; do
+        sku="$prefix-$(date +%s)-$RANDOM"
+        answer=$(api "$token" POST "$GATEWAY_URL/bff/web/products" \
+            "{\"sku\":\"$sku\",\"name\":\"$prefix $sku\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":$price,\"currency\":\"VND\",\"onHand\":$on_hand}")
+        status=$(status_of "$answer")
+        if [[ $status == 201 ]]; then
+            CREATED_PRODUCT=$(body_of "$answer")
+            CREATED_SKU=$sku
+            return 0
+        fi
+        if [[ $status != 503 ]]; then
+            fail "admin creates a product: expected HTTP 201, got $status - $(body_of "$answer")"
+        fi
+        printf 'retry  creating %s answered 503 on attempt %d: %s\n' "$sku" "$attempt" "$(body_of "$answer")" >&2
+        sleep 3
+    done
+    fail "admin creates a product: still 503 after 4 attempts - $(body_of "$answer")"
+}
+
 status_of() { printf '%s' "${1%%$'\t'*}"; }
 body_of() { printf '%s' "${1#*$'\t'}"; }
 
@@ -130,6 +195,47 @@ expect_status() { # expect_status <answer> <status> <what>
 # leaves the answer in POLLED_ORDER. It never runs in a command substitution: a `fail` inside `$( )`
 # would swallow the container logs dump_logs prints for the gate log.
 POLLED_ORDER=""
+# search_for <token> <query>: polls /bff/web/search until the query answers with at least one item,
+# and leaves the answer in SEARCHED. S8 allows five seconds (docs/TESTING.md section 5).
+SEARCHED=""
+search_for() {
+    local token=$1 query=$2
+    local deadline=$((SECONDS + SEARCH_SECONDS)) answer status count
+    while ((SECONDS < deadline)); do
+        answer=$(api "$token" GET "$GATEWAY_URL/bff/web/search?q=$query")
+        status=$(status_of "$answer")
+        [[ $status == 200 ]] || fail "GET /bff/web/search?q=$query answered $status - $(body_of "$answer")"
+        count=$(body_of "$answer" | json_length '.items')
+        if [[ $count -ge 1 ]]; then
+            SEARCHED=$(body_of "$answer")
+            return 0
+        fi
+        sleep "$POLL_INTERVAL"
+    done
+    fail "S8: '$query' found nothing in search within $SEARCH_SECONDS s"
+}
+
+# recommend_for <token> <productId>: polls the product page of the web BFF until the neighbour list
+# is not empty, and leaves that list in RECOMMENDED. The BFF degrades a missing Recommendation
+# service to an empty list, so an empty one is retried rather than read as "no neighbours".
+RECOMMENDED=""
+recommend_for() {
+    local token=$1 product_id=$2
+    local deadline=$((SECONDS + RECO_SECONDS)) answer status count
+    while ((SECONDS < deadline)); do
+        answer=$(api "$token" GET "$GATEWAY_URL/bff/web/products/$product_id")
+        status=$(status_of "$answer")
+        [[ $status == 200 ]] || fail "GET /bff/web/products/$product_id answered $status - $(body_of "$answer")"
+        count=$(body_of "$answer" | json_length '.recommendations')
+        if [[ $count -ge 1 ]]; then
+            RECOMMENDED=$(body_of "$answer" | json '.recommendations')
+            return 0
+        fi
+        sleep "$POLL_INTERVAL"
+    done
+    fail "S8: the product page of $product_id still had no recommendations after $RECO_SECONDS s"
+}
+
 poll_order() {
     local token=$1 order_id=$2 expected=$3 what=$4
     local deadline=$((SECONDS + POLL_SECONDS)) answer status current
@@ -169,13 +275,29 @@ available=$(api "$ADMIN_TOKEN" GET "$PAYMENT_URL/api/v1/payment/mock/behavior")
 payment_available=1
 [[ $(status_of "$available") == 200 ]] || fail "the payment mock did not answer: $(status_of "$available")"
 
-sku="SMOKE-$(date +%s)-$RANDOM"
-created=$(api "$ADMIN_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
-    "{\"sku\":\"$sku\",\"name\":\"Smoke coffee $sku\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":125000,\"currency\":\"VND\",\"onHand\":25}")
-expect_status "$created" 201 'admin creates a product'
-product_id=$(body_of "$created" | json '.id')
-[[ -n $product_id ]] || fail "the created product has no id: $(body_of "$created")"
+create_product "$ADMIN_TOKEN" Smoke-coffee 125000 25
+sku=$CREATED_SKU
+product_id=$(printf '%s' "$CREATED_PRODUCT" | json '.id')
+[[ -n $product_id ]] || fail "the created product has no id: $CREATED_PRODUCT"
 pass "admin created product $sku ($product_id) through the gateway"
+
+# 2b. S8: the product is searchable, and its page recommends a neighbour ---------------------
+search_for "$ALICE_TOKEN" "$sku"
+search_names=$(printf '%s' "$SEARCHED" | json_length '.items')
+pass "S8: '$sku' is in search ($search_names item(s)) within $SEARCH_SECONDS s"
+
+create_product "$ADMIN_TOKEN" "Smoke-coffee-$sku-twin" 135000 5
+pass 'admin created a similar product for the recommendation'
+
+recommend_for "$ALICE_TOKEN" "$product_id"
+reco_ids=$(printf '%s' "$RECOMMENDED" | json_array_length)
+pass "S8: the product page recommends $reco_ids neighbour(s) within $RECO_SECONDS s"
+
+# The service must never recommend the product to itself.
+if printf '%s' "$RECOMMENDED" | grep -q "$product_id"; then
+    fail "S8: the recommendations of $product_id contain the product itself: $RECOMMENDED"
+fi
+pass 'the recommendations do not contain the product itself'
 
 # 3. alice lists products, fills the cart, applies WELCOME10, checks out ---------------------
 listed=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products?page=1&pageSize=50")
@@ -202,10 +324,7 @@ order=$POLLED_ORDER
 [[ $(printf '%s' "$order" | json '.cancelReason') == '' ]] || fail "a confirmed order carries a cancel reason: $order"
 pass 'the order reached Confirmed'
 
-cart=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/cart")
-expect_status "$cart" 200 'alice reads the cart after checkout'
-items=$(body_of "$cart" | json_length '.items')
-[[ $items == 0 ]] || fail "the cart is not empty after a confirmed order: $(body_of "$cart")"
+poll_cart "$ALICE_TOKEN" 0 'after a confirmed order'
 pass 'the cart is empty after the order was confirmed'
 
 product=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products/$product_id")
@@ -219,11 +338,10 @@ switched=$(api "$ADMIN_TOKEN" PUT "$PAYMENT_URL/api/v1/payment/mock/behavior" '{
 expect_status "$switched" 200 'admin switches the payment mock to fail'
 pass 'the payment mock is in fail mode'
 
-sku_fail="SMOKE-FAIL-$(date +%s)-$RANDOM"
-created_fail=$(api "$ADMIN_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
-    "{\"sku\":\"$sku_fail\",\"name\":\"Smoke failure $sku_fail\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":99000,\"currency\":\"VND\",\"onHand\":10}")
-expect_status "$created_fail" 201 'admin creates a second product'
-product_fail=$(body_of "$created_fail" | json '.id')
+create_product "$ADMIN_TOKEN" Smoke-failure 99000 10
+sku_fail=$CREATED_SKU
+product_fail=$(printf '%s' "$CREATED_PRODUCT" | json '.id')
+[[ -n $product_fail ]] || fail "the second created product has no id: $CREATED_PRODUCT"
 
 added_fail=$(api "$ALICE_TOKEN" PUT "$GATEWAY_URL/bff/web/cart/items/$product_fail" '{"quantity":3}')
 expect_status "$added_fail" 200 'alice adds the failing product to the cart'
@@ -245,10 +363,7 @@ on_hand_fail=$(body_of "$product_fail_after" | json '.product.onHand')
 [[ $on_hand_fail == 10 ]] || fail "the stock was not restored: onHand is $on_hand_fail, expected 10"
 pass 'the stock went back to its previous value'
 
-cart_reopened=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/cart")
-expect_status "$cart_reopened" 200 'alice reads the cart after a cancellation'
-items_reopened=$(body_of "$cart_reopened" | json_length '.items')
-[[ $items_reopened == 1 ]] || fail "the cart was not reopened after the cancellation: $(body_of "$cart_reopened")"
+poll_cart "$ALICE_TOKEN" 1 'after a cancelled order'
 pass 'the cart was reopened with the item back'
 
 # 5. restore the mock ----------------------------------------------------------------------

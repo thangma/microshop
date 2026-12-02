@@ -35,6 +35,7 @@ services:
       ORDERING_DB_PASSWORD: ${ORDERING_DB_PASSWORD:?set ORDERING_DB_PASSWORD in deploy/.env}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?set PAYMENT_DB_PASSWORD in deploy/.env}
       RECO_DB_PASSWORD: ${RECO_DB_PASSWORD:?set RECO_DB_PASSWORD in deploy/.env}
+      SEARCH_DB_PASSWORD: ${SEARCH_DB_PASSWORD:?set SEARCH_DB_PASSWORD in deploy/.env}
       KEYCLOAK_DB_USER: ${KEYCLOAK_DB_USER:-keycloak_app}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in deploy/.env}
       TZ: UTC
@@ -75,9 +76,13 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?set RABBITMQ_DEFAULT_USER in deploy/.env}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS in deploy/.env}
       RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST:-shop}
+      # The management UI and the Prometheus exporter of docs/INFRA.md section 6; the image enables
+      # management by default, and setting this variable replaces that default rather than adding to it.
+      RABBITMQ_PLUGINS: rabbitmq_management,rabbitmq_prometheus
     ports:
       - "5672:5672"
       - "15672:15672"
+      - "15692:15692"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -87,6 +92,180 @@ services:
       retries: 10
       start_period: 40s
     mem_limit: 768m
+
+  # OpenSearch is what the Search service indexes into when Search__Backend=opensearch (the
+  # default). Profile `search`: `--profile apps` alone needs SEARCH_BACKEND=postgres
+  # (docs/INFRA.md section 8). The host needs vm.max_map_count=262144; the container sets
+  # bootstrap.memory_lock so the heap is locked, which is the other half of the same advice.
+  opensearch:
+    <<: *defaults
+    image: opensearchproject/opensearch:3.10.1
+    profiles: ["search"]
+    environment:
+      discovery.type: single-node
+      bootstrap.memory_lock: "true"
+      # A dev cluster on one machine, without TLS and without the demo certificates: the service
+      # talks plain HTTP to it and docs/INFRA.md section 8 says so.
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 60s
+    mem_limit: 1g
+
+  # Ollama serves the embedding model when Embeddings__Provider=ollama. Profile `ai`; the entrypoint
+  # serves and then pulls OLLAMA_EMBEDDING_MODEL, and the healthcheck asks for the model itself, so
+  # `up --wait` does not return before the pull finished (deploy/ollama/start.sh).
+  ollama:
+    <<: *defaults
+    image: ollama/ollama:0.40.19
+    profiles: ["ai"]
+    entrypoint: ["/bin/sh", "/usr/local/bin/start-ollama.sh"]
+    environment:
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      OLLAMA_HOST: 0.0.0.0:11434
+      # Keep the loaded model in memory; a CPU box otherwise unloads it between product events.
+      OLLAMA_KEEP_ALIVE: -1
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+      - ./ollama/start.sh:/usr/local/bin/start-ollama.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list | grep -q \"$${OLLAMA_EMBEDDING_MODEL}\""]
+      interval: 15s
+      timeout: 10s
+      retries: 60
+      start_period: 30s
+    mem_limit: ${OLLAMA_MEM_LIMIT:-4g}
+
+  # --- Observability, profile `obs` (docs/INFRA.md section 6) ------------------------------------
+  # The apps push OTLP here; the collector fans out to Tempo (traces), a Prometheus scrape endpoint
+  # (metrics) and Loki (logs). Grafana reads all three, provisioned from `deploy/grafana`.
+  otel-collector:
+    <<: *defaults
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    profiles: ["obs"]
+    command: ["--config=/etc/otel/collector.yaml"]
+    volumes:
+      - ./otel/collector.yaml:/etc/otel/collector.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+    healthcheck:
+      # The collector image is distroless: there is no shell to curl the health extension with, so the
+      # check proves the binary and the mounted configuration are the ones this file describes.
+      test: ["CMD", "/otelcol-contrib", "validate", "--config=/etc/otel/collector.yaml"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 10s
+    mem_limit: 512m
+
+  tempo:
+    <<: *defaults
+    image: grafana/tempo:2.10.10
+    profiles: ["obs"]
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"
+    healthcheck:
+      test: ["CMD-SHELL", "(wget -qO- http://127.0.0.1:3200/ready || curl -fsS http://127.0.0.1:3200/ready) | grep -qi ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    mem_limit: 512m
+
+  loki:
+    <<: *defaults
+    image: grafana/loki:3.7.11
+    profiles: ["obs"]
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+    healthcheck:
+      test: ["CMD-SHELL", "(wget -qO- http://127.0.0.1:3100/ready || curl -fsS http://127.0.0.1:3100/ready) | grep -qi ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    mem_limit: 512m
+
+  prometheus:
+    <<: *defaults
+    image: prom/prometheus:v3.16.0
+    profiles: ["obs"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=2h"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "(wget -qO- http://127.0.0.1:9090/-/ready || curl -fsS http://127.0.0.1:9090/-/ready) | grep -qi ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    mem_limit: 512m
+
+  grafana:
+    <<: *defaults
+    image: grafana/grafana:12.4.16
+    profiles: ["obs"]
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      tempo:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      # Dashboards are files, not clicks: the provider of `provisioning/dashboards` loads the JSON in
+      # `dashboards/` at start and reloads it every 30 s.
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "(wget -qO- http://127.0.0.1:3000/api/health || curl -fsS http://127.0.0.1:3000/api/health) | grep -q ok"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    mem_limit: 512m
 
   payment:
     <<: *defaults
@@ -118,6 +297,99 @@ services:
       Otel__Enabled: "true"
     ports:
       - "5103:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 256m
+
+  search:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: src/Shop.Services.Search/Dockerfile
+    profiles: ["apps"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      # Only in profile `search`; with the PostgreSQL backend the cluster is not needed at all.
+      opensearch:
+        condition: service_healthy
+        required: false
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # The service owns schema `search` (the PostgreSQL fallback) and its inbox in `wolverine_search`.
+      ConnectionStrings__Search: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=search_app;Password=${SEARCH_DB_PASSWORD:?set SEARCH_DB_PASSWORD in deploy/.env}
+      ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=search_app;Password=${SEARCH_DB_PASSWORD:?set SEARCH_DB_PASSWORD in deploy/.env}
+      Messaging__Schema: wolverine_search
+      Messaging__Exchange: shop.events
+      Rabbit__Host: rabbitmq
+      Rabbit__Port: "5672"
+      Rabbit__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-shop}
+      Rabbit__User: ${RABBITMQ_DEFAULT_USER:?set RABBITMQ_DEFAULT_USER in deploy/.env}
+      Rabbit__Password: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS in deploy/.env}
+      # `Search__Backend=postgres` answers from full-text search instead (docs/INFRA.md section 8).
+      Search__Backend: ${SEARCH_BACKEND:-opensearch}
+      Search__IndexName: products
+      OpenSearch__Url: ${OPENSEARCH_URL:-http://opensearch:9200}
+      Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
+      Auth__ValidIssuer: ${KC_HOSTNAME:-http://localhost:8180}/realms/shop
+      Auth__Audience: shop-api
+      Otel__Endpoint: http://otel-collector:4317
+      Otel__Enabled: "true"
+    ports:
+      - "5104:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 256m
+
+  reco:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: src/Shop.Services.Recommendation/Dockerfile
+    profiles: ["apps"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      # Only in profile `ai`; the fake provider needs no model and no container.
+      ollama:
+        condition: service_healthy
+        required: false
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # The service owns schema `reco` (pgvector) and its inbox in `wolverine_reco`.
+      ConnectionStrings__Recommendation: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=reco_app;Password=${RECO_DB_PASSWORD:?set RECO_DB_PASSWORD in deploy/.env}
+      ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=reco_app;Password=${RECO_DB_PASSWORD:?set RECO_DB_PASSWORD in deploy/.env}
+      Messaging__Schema: wolverine_reco
+      Messaging__Exchange: shop.events
+      Rabbit__Host: rabbitmq
+      Rabbit__Port: "5672"
+      Rabbit__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-shop}
+      Rabbit__User: ${RABBITMQ_DEFAULT_USER:?set RABBITMQ_DEFAULT_USER in deploy/.env}
+      Rabbit__Password: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS in deploy/.env}
+      # `fake` needs no container; profile `ai` switches to the real model (docs/INFRA.md section 8).
+      Embeddings__Provider: ${EMBEDDINGS_PROVIDER:-fake}
+      Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      Embeddings__Dimensions: ${EMBEDDINGS_DIMENSIONS:-768}
+      Ollama__Url: ${OLLAMA_URL:-http://ollama:11434}
+      Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
+      Auth__ValidIssuer: ${KC_HOSTNAME:-http://localhost:8180}/realms/shop
+      Auth__Audience: shop-api
+      Otel__Endpoint: http://otel-collector:4317
+      Otel__Enabled: "true"
+    ports:
+      - "5105:8080"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
       interval: 10s
@@ -307,6 +579,12 @@ networks:
 
 volumes:
   postgres-data:
+  opensearch-data:
+  ollama-data:
+  prometheus-data:
+  tempo-data:
+  loki-data:
+  grafana-data:
     name: shop-postgres-data
   rabbitmq-data:
     name: shop-rabbitmq-data

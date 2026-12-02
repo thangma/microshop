@@ -64,7 +64,7 @@ Compose validates with `--env-file deploy/.env.example`, because `deploy/.env` i
 | Variable | Purpose |
 |---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | superuser for init |
-| `CORE_DB_PASSWORD`, `CATALOG_DB_PASSWORD`, `CART_DB_PASSWORD`, `ORDERING_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `RECO_DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD` | role passwords created by init |
+| `CORE_DB_PASSWORD`, `CATALOG_DB_PASSWORD`, `CART_DB_PASSWORD`, `ORDERING_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `RECO_DB_PASSWORD`, `SEARCH_DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD` | role passwords created by init |
 | `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_DEFAULT_VHOST=shop` | broker access |
 | `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Keycloak admin |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana admin |
@@ -82,8 +82,10 @@ Application settings (environment names use `__`):
 | `Auth__ValidIssuer` | expected `iss` | `http://localhost:8180/realms/shop` | same as host |
 | `Auth__Audience` | expected `aud` | `shop-api` | `shop-api` |
 | `OpenSearch__Url` | search backend | `http://localhost:9200` | `http://opensearch:9200` |
-| `Embeddings__Provider` | `ollama` or `fake` | `fake` | `ollama` when profile `ai` is up |
+| `Embeddings__Provider` | `ollama` or `fake` | `fake` | `ollama` (`deploy/.env.example`), `fake` without profile `ai` |
+| `Embeddings__Dimensions` | width of the pgvector column; must match the model | `768` | `768` |
 | `Ollama__Url`, `Ollama__EmbeddingModel` | embeddings | `http://localhost:11434`, `nomic-embed-text` | `http://ollama:11434` |
+| `Ollama__TimeoutSeconds` | how long one embedding may take (the first call loads the model) | `120` | `120` |
 | `Otel__Endpoint` | OTLP gRPC | `http://localhost:4317` | `http://otel-collector:4317` |
 | `Downstreams__Core/Search/Recommendation/BffWeb/BffMobile` | downstream base URLs (the gateway reads the two BFF ones, a BFF reads the first three) | `http://localhost:<port>` | `http://<service>:8080` |
 
@@ -137,8 +139,15 @@ Minimal mode for small machines: `core` + `apps`, `Embeddings__Provider=fake`, s
 
 ## 8. Known gotchas
 
-- OpenSearch on Linux needs `vm.max_map_count=262144` on the host; document in README and detect in the compose helper script.
+- OpenSearch on Linux needs `vm.max_map_count=262144` on the host: `sudo sysctl -w vm.max_map_count=262144`, recorded in README and set by `.github/workflows/infra.yml` before Gate B. Without it the cluster starts and then dies with `max virtual memory areas vm.max_map_count [65530] is too low`.
+- The `search` and `ai` profiles are optional on purpose, and the apps that need them say so: with `--profile apps` alone, start the stack with `SEARCH_BACKEND=postgres` and `EMBEDDINGS_PROVIDER=fake`, otherwise `search` cannot create its index and `reco` cannot embed. Gate B from phase 6 on uses the full combination (`core --profile apps --profile search --profile ai`).
+- Ollama pulls the embedding model on first boot (`deploy/ollama/start.sh`, ~270 MB), and the container only reports healthy once `ollama list` shows the model: `docker compose --profile ai up --wait` therefore blocks for the length of the pull. `OLLAMA_EMBEDDING_MODEL` and the model the service asks for must be the same name.
+- A BFF gives each downstream attempt `Downstreams:TimeoutSeconds` (5 s). A Core that is still warming up - EF model building, the first Redis connection - can exceed that on a loaded machine, and the BFF answers `503 downstream-unavailable`; `scripts/smoke.sh` retries a product creation (with a fresh SKU, so a first attempt that did land cannot collide) instead of failing the gate on it (`docs/QUESTIONS.md` Q26).
+- Changing `Embeddings__Dimensions`, or dropping the `reco` volume, is not a migration: `reco.product_vectors` is created with the configured width (`CREATE TABLE IF NOT EXISTS` never alters it), so a width change needs `docker compose ... down -v` (`docs/QUESTIONS.md` Q25).
 - On macOS, Docker Desktop gives containers no GPU; Ollama is much faster run natively on the host (`Ollama__Url=http://host.docker.internal:11434` from containers).
 - Keycloak takes tens of seconds to become ready; healthcheck needs a generous `start_period`.
 - RabbitMQ queue type cannot be changed after creation; delete the volume if topology changes.
 - Never use `latest` tags.
+- `deploy/postgres/init/01-init.sh` runs on the **first** boot of an empty volume only. A volume created
+  before a grant change keeps the old privileges, so `docker compose ... down -v` and `up -d --wait` is
+  the fix; `./scripts/check-db-boundaries.sh` (`B3`) says which grant is missing (`docs/QUESTIONS.md` Q20).

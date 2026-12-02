@@ -25,7 +25,8 @@ public static class MessagingExtensions
     public static IServiceCollection AddShopMessaging(
         this IServiceCollection services,
         IConfiguration configuration,
-        Action<WolverineOptions>? configure = null)
+        Action<WolverineOptions>? configure = null,
+        bool entityFrameworkTransactions = true)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -52,6 +53,15 @@ public static class MessagingExtensions
         services.AddWolverine(options =>
         {
             options.UseRabbitMq(new Uri(messaging.BuildAmqpUri()))
+                // The exchange belongs to the topology, not to the first publisher: a consumer-only host
+                // (Search, Recommendation) that starts before Core would otherwise declare it as a
+                // fanout while binding its queue, and the next publisher fails with PRECONDITION_FAILED
+                // (docs/PROGRESS.md P6.1).
+                .DeclareExchange(MessagingOptions.DefaultExchange, exchange =>
+                {
+                    exchange.ExchangeType = ExchangeType.Topic;
+                    exchange.IsDurable = true;
+                })
                 .AutoProvision();
 
             options.PersistMessagesWithPostgresql(messaging.ConnectionString, messaging.Schema);
@@ -59,8 +69,14 @@ public static class MessagingExtensions
             // One node per environment locally: no leader election traffic against the dev broker.
             options.Durability.Mode = DurabilityMode.Solo;
 
-            // A handler's state change and its outgoing messages commit together (CONVENTIONS 5).
-            options.UseEntityFrameworkCoreTransactions();
+            // A handler's state change and its outgoing messages commit together (CONVENTIONS 5). A
+            // host with no DbContext at all - Search, whose only state is an index it writes directly -
+            // has nothing to enlist in that transaction, so it turns the middleware off instead of
+            // paying for a chain it cannot use (docs/QUESTIONS.md Q23).
+            if (entityFrameworkTransactions)
+            {
+                options.UseEntityFrameworkCoreTransactions();
+            }
 
             // One chain, one transaction and one error policy per handler type. The 6.x default folds
             // every handler of a message into one logical handler, which cannot hold a saga and a plain

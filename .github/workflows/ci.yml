@@ -39,6 +39,12 @@ jobs:
         with:
           global-json-file: global.json
 
+      # OpenSearch maps more memory areas than the runner allows by default (docs/INFRA.md section 8);
+      # the search tests start a real cluster.
+      - name: Raise vm.max_map_count for the OpenSearch container
+        run: sudo sysctl -w vm.max_map_count=262144
+        if: runner.os == 'Linux'
+
       - name: Gate A
         run: |
           set -o pipefail
@@ -66,6 +72,13 @@ jobs:
           first=$(grep -E '^   FAIL' verify.log 2>/dev/null | head -1 | sed -n 's/.*log: \(.*\))/\1/p')
           if [ -n "$first" ] && [ -f "$first" ]; then
             grep -E ': (error|warning) [A-Za-z]+[0-9]+' "$first" | head -4 | sed 's/^/::error::/' || true
+            # `dotnet format` names the file and the line, and those are the two things a formatter
+            # failure needs: publish them even when another log failed first.
+            for log in .verify/a-format.log .verify/a-tests.log; do
+              [ -f "$log" ] || continue
+              grep -E ': (error|warning) (IDE|CA|CS)[0-9]+' "$log" | head -3 \
+                | sed -E 's#^.*/(src|tests)/#\1/#; s/^/::error::/' || true
+            done
             # A failing test says "Failed <name>" and then "Error Message:" with the assertion.
             # One annotation per failing test: its name plus the first lines of the assertion, so five
             # failures fit in the ten annotations GitHub keeps per step.

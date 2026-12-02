@@ -70,8 +70,41 @@ expect_permission_denied "catalog_app cannot read cart.boundary_probe" \
 expect_permission_denied "catalog_app cannot create objects in the cart schema" \
     psql_as catalog_app shop "CREATE TABLE cart.intruder (id integer)"
 
+# The shared messaging schema is shared on purpose (docs/QUESTIONS.md Q20): a module handler writes the
+# outbox, the inbox and the saga with its own connection, so every module role needs real DML rights on
+# wolverine_core. A missing GRANT is invisible until a message dies at runtime, which is exactly what
+# happened to `catalog.reserve-stock` (P5.5).
+outbox_privilege() { # outbox_privilege <role>
+    local role=$1 answer
+    if ! answer=$(psql_as "$role" shop "SELECT to_regclass('wolverine_core.wolverine_outgoing_envelopes')" 2>&1); then
+        bad "$role cannot reach wolverine_core.wolverine_outgoing_envelopes"
+        sed 's/^/      /' <<<"$answer" | head -5
+        return
+    fi
+    if ! grep -q 'wolverine_outgoing_envelopes' <<<"$answer"; then
+        printf 'skip  %s: the shared outbox does not exist yet (no Core host has started)\n' "$role"
+        return
+    fi
+    answer=$(psql_as "$role" shop "SELECT has_table_privilege(current_user, 'wolverine_core.wolverine_outgoing_envelopes', 'INSERT') AND has_table_privilege(current_user, 'wolverine_core.wolverine_incoming_envelopes', 'SELECT')" 2>&1)
+    if grep -qE '^ t$' <<<"$answer"; then
+        ok "$role may write the shared outbox and read the inbox"
+    else
+        bad "$role may write the shared outbox and read the inbox (got: $answer)"
+    fi
+}
+
+for role in catalog_app cart_app ordering_app; do
+    outbox_privilege "$role"
+done
+
 expect_success "the vector extension is installed in shop" \
     psql_as catalog_app shop "SELECT extname FROM pg_extension WHERE extname = 'vector'"
+
+# The type lives in `public`, so using it needs USAGE on that schema as well as the extension
+# (docs/QUESTIONS.md Q25). Without this line the Recommendation service dies at start-up with
+# `type "vector" does not exist`, and nothing else in the gate notices.
+expect_success "reco_app can use the vector type" \
+    psql_as reco_app shop "SELECT '[1,2,3]'::vector"
 
 expect_success "keycloak_app can connect to the keycloak database" \
     "${COMPOSE[@]}" exec -T postgres psql --no-psqlrc --set=ON_ERROR_STOP=1 \

@@ -117,6 +117,11 @@ public static class StockReservationHandler
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(messaging);
 
+        await db.Database
+            .SqlQuery<Guid>($"select product_id as \"Value\" from catalog.reservations where order_id = {message.OrderId} and state = 'Reserved' for update")
+            .ToListAsync()
+            .ConfigureAwait(false);
+
         List<Reservation> held = await db.Reservations
             .Where(row => row.OrderId == message.OrderId && row.State == ReservationState.Reserved)
             .ToListAsync()
@@ -147,6 +152,15 @@ public static class StockReservationHandler
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(cache);
+
+        // Lock the holds before deciding: a redelivered `OrderConfirmed` (Wolverine is at-least-once
+        // and a slow ack is enough to duplicate it) runs on another connection, and without the lock
+        // both transactions read `Reserved` and both take the units off the shelf - one confirmed
+        // order of two units left `on_hand` short by four on a loaded gate (docs/QUESTIONS.md Q27).
+        await db.Database
+            .SqlQuery<Guid>($"select product_id as \"Value\" from catalog.reservations where order_id = {message.OrderId} and state = 'Reserved' for update")
+            .ToListAsync()
+            .ConfigureAwait(false);
 
         List<Reservation> held = await db.Reservations
             .Where(row => row.OrderId == message.OrderId && row.State == ReservationState.Reserved)

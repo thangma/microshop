@@ -35,7 +35,9 @@ jobs:
   gate-b:
     name: ${{ inputs.gate == 'both' && 'gate 2 (A and B)' || 'gate B (runtime)' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # `gate=both` runs Gate A (the container-backed test suites) and then Gate B (the whole stack,
+    # including the OpenSearch cluster and the Ollama model pull) in one job; 30 minutes was not enough.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v7
@@ -43,14 +45,28 @@ jobs:
       - name: Prepare the dev env
         run: cp deploy/.env.example deploy/.env
 
+      # Phase 6 adds OpenSearch, Ollama with its model and two more app images; the runner's default
+      # free space is not enough, and the failure it produces is a dead runner rather than a red step
+      # ("No space left on device" in the runner's own log). These directories are preinstalled
+      # toolchains Gate B never uses.
       - name: Free disk space
-        run: docker system prune -af --volumes
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift
+          docker system prune -af --volumes
+          df -h / | tail -1
 
       # Gate B step B6 runs the Core host itself, so the runner needs the SDK global.json pins.
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      # The search tests and the search container both need a higher vm.max_map_count than the runner
+      # allows by default (docs/INFRA.md section 8).
+      - name: Raise vm.max_map_count for OpenSearch
+        run: sudo sysctl -w vm.max_map_count=262144
+        if: runner.os == 'Linux'
 
       - name: Gate B
         env:
@@ -118,14 +134,38 @@ jobs:
       - name: Container diagnostics
         if: failure()
         run: |
-          for service in core payment gateway bff-web bff-mobile; do
+          # One annotation per service plus one for the database and the queues: a stuck checkout
+          # is a missing row or an unconsumed message, and both are visible there.
+          state=$(./scripts/stack-state.sh 2>&1 | tr '\n' '|' | cut -c1-900)
+          [[ -n "$state" ]] && echo "::error title=stack state::$state"
+          for service in core payment gateway bff-web bff-mobile search reco opensearch ollama otel-collector tempo loki prometheus grafana; do
             # compose hides the services of a profile that is not enabled.
-            message=$(docker compose -f deploy/docker-compose.yml --profile core --profile apps \
+            message=$(docker compose -f deploy/docker-compose.yml \
+              --profile core --profile apps --profile search --profile ai --profile obs \
               logs --no-color --tail=400 "$service" 2>/dev/null |
               grep -iE 'error|fail|exception|refused|denied|dead-letter' |
               tail -6 | tr '\n' '|' | cut -c1-900)
             [[ -n "$message" ]] && echo "::error title=log $service::$message"
           done
+          # The unfiltered tail of core: the saga logs every decision at Information level, and the
+          # filtered view above only keeps the words 'error' and 'fail'.
+          tail=$(docker compose -f deploy/docker-compose.yml --profile core --profile apps \
+            logs --no-color --tail=400 core 2>/dev/null | tail -14 | tr '\n' '|' | cut -c1-900)
+          [[ -n "$tail" ]] && echo "::error title=core tail::$tail"
+          # The two services phase 6 adds: without these a recommendation or a search failure is a
+          # blank annotation.
+          for service in search reco otel-collector tempo loki prometheus grafana; do
+            message=$(docker compose -f deploy/docker-compose.yml \
+              --profile core --profile apps --profile search --profile ai --profile obs \
+              logs --no-color --tail=300 "$service" 2>/dev/null | tail -8 | tr '\n' '|' | cut -c1-900)
+            [[ -n "$message" ]] && echo "::error title=tail $service::$message"
+          done
+          # What Wolverine said about the handlers that failed, which is what a dead-lettered message means.
+          handlers=$(docker compose -f deploy/docker-compose.yml --profile core --profile apps \
+            logs --no-color --tail=1500 core 2>/dev/null |
+            grep -iE 'moving|dead letter|handler|reservest|exception|unhandled' |
+            grep -viE 'Health|Diagnostics\[2\]' | tail -8 | tr '\n' '|' | cut -c1-900)
+          [[ -n "$handlers" ]] && echo "::error title=core handlers::$handlers"
           exit 0
 
       - name: Upload verification evidence
@@ -140,4 +180,6 @@ jobs:
 
       - name: Tear down
         if: always()
-        run: docker compose -f deploy/docker-compose.yml --profile core down -v || true
+        run: |
+          docker compose -f deploy/docker-compose.yml \
+            --profile core --profile apps --profile search --profile ai --profile obs down -v || true

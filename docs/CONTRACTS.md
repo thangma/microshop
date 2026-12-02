@@ -53,6 +53,7 @@ public sealed record VoidPayment(Guid OrderId);
 | `catalog` | `catalog.reserve-stock`, `catalog.release-stock`, `ordering.order-confirmed` |
 | `ordering` | `cart.checkout-requested`, `catalog.stock-reserved`, `catalog.stock-reservation-failed`, `catalog.stock-released`, `payment.payment-authorized`, `payment.payment-failed` |
 | `payment` | `payment.authorize-payment`, `payment.void-payment` |
+| `search` | `catalog.product-upserted`, `catalog.product-deleted` |
 
 `ordering-timers` is a Wolverine *local* queue, not a broker queue: it is where `OrderPaymentTimeout` and `OrderSagaTimeout` come back after the deadline sweep fires them (`docs/QUESTIONS.md` Q16).
 
@@ -126,7 +127,7 @@ Order response: `{ orderId, status: Pending|Confirmed|Cancelled, cancelReason, l
 ### Search service
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/search/products?q=&category=&page=&pageSize=` | public; returns `{ items[{productId, sku, name, price, currency, score}], total }` |
+| GET | `/api/v1/search/products?q=&category=&page=&pageSize=` | public; returns `{ items[{productId, sku, name, price, currency, score}], total }`. `pageSize` is clamped to 100, `q` and `category` are optional |
 
 ### Recommendation service
 | Method | Path | Notes |

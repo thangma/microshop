@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -11,6 +12,19 @@ namespace Shop.BuildingBlocks.Telemetry;
 /// <summary>OpenTelemetry wiring shared by every Shop host.</summary>
 public static class TelemetryExtensions
 {
+    /// <summary>
+    /// The meter Wolverine creates, named <c>Wolverine:{ServiceName}</c>; the wildcard is what the
+    /// instrumentation guide asks for, because <c>AddMeter("Wolverine")</c> matches nothing
+    /// (docs/QUESTIONS.md Q28).
+    /// </summary>
+    public const string WolverineMeter = "Wolverine*";
+
+    /// <summary>
+    /// The tracing source Wolverine writes its send/handle spans to. Those spans are what makes one
+    /// checkout a single trace across the broker (docs/QUESTIONS.md Q28).
+    /// </summary>
+    public const string WolverineSource = "Wolverine";
+
     /// <summary>
     /// Adds traces and metrics with the service name <c>shop-&lt;component&gt;</c> (CONVENTIONS section 9).
     /// </summary>
@@ -43,7 +57,10 @@ public static class TelemetryExtensions
 
         openTelemetry.WithTracing(tracing =>
         {
-            tracing.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation();
+            tracing
+                .AddAspNetCoreInstrumentation()
+                .AddHttpClientInstrumentation()
+                .AddSource(WolverineSource);
 
             if (telemetry.Enabled && telemetry.Endpoint is not null)
             {
@@ -53,13 +70,31 @@ public static class TelemetryExtensions
 
         openTelemetry.WithMetrics(metrics =>
         {
-            metrics.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation();
+            metrics
+                .AddAspNetCoreInstrumentation()
+                .AddHttpClientInstrumentation()
+                .AddRuntimeInstrumentation()
+                .AddMeter(WolverineMeter);
 
             if (telemetry.Enabled && telemetry.Endpoint is not null)
             {
                 metrics.AddOtlpExporter(exporter => exporter.Endpoint = new Uri(telemetry.Endpoint));
             }
         });
+
+        // Logs go the same way as traces and metrics, so one trace_id ties a request to the log lines
+        // of every service that handled it; the collector copies the id into the body for Loki
+        // (docs/INFRA.md section 6).
+        services.AddLogging(logging => logging.AddOpenTelemetry(options =>
+        {
+            options.IncludeFormattedMessage = true;
+            options.IncludeScopes = true;
+
+            if (telemetry.Enabled && telemetry.Endpoint is not null)
+            {
+                options.AddOtlpExporter(exporter => exporter.Endpoint = new Uri(telemetry.Endpoint));
+            }
+        }));
 
         return services;
     }

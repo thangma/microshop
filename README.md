@@ -28,8 +28,15 @@ Infrastructure only (apps run from your IDE), and the full stack:
 
 ```bash
 docker compose -f deploy/docker-compose.yml --profile core up -d --wait
-docker compose -f deploy/docker-compose.yml --profile core --profile apps up -d --build --wait
+docker compose -f deploy/docker-compose.yml --profile core --profile apps \
+    --profile search --profile ai up -d --build --wait
 ```
+
+Profile `search` adds OpenSearch and profile `ai` adds Ollama with the embedding model pulled on
+first boot; both are what `search` (5104) and `reco` (5105) need. Without them, start the apps with
+`SEARCH_BACKEND=postgres` and `EMBEDDINGS_PROVIDER=fake`. On Linux, raise
+`sudo sysctl -w vm.max_map_count=262144` before the `search` profile - OpenSearch refuses to start
+otherwise (`docs/INFRA.md` section 8).
 
 `deploy/.env.example` holds the dev defaults; copy it to `deploy/.env` (git-ignored) before starting containers.
 
