@@ -43,6 +43,10 @@ public abstract class SearchHostFixture : IAsyncLifetime
 {
     private const string _openSearchImage = "opensearchproject/opensearch:2.19.0";
 
+    private static readonly string[] _statKeys = ["publish", "deliver_get", "ack"];
+
+    private static readonly string[] _queues = ["search", "wolverine-dead-letter-queue"];
+
     private PostgreSqlContainer? _postgres;
 
     private RabbitMqContainer? _rabbitmq;
@@ -246,7 +250,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
 
         StringBuilder text = new();
 
-        foreach (string queue in new[] { "search", "wolverine-dead-letter-queue" })
+        foreach (string queue in _queues)
         {
             using HttpResponseMessage response = await management.GetAsync($"/api/queues/%2F/{queue}");
 
@@ -304,7 +308,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
         element.TryGetProperty("message_stats", out JsonElement stats)
             ? string.Join(
                 "/",
-                new[] { "publish", "deliver_get", "ack" }
+                _statKeys
                     .Select(key => stats.TryGetProperty(key, out JsonElement value)
                         ? FormattableString.Invariant($"{key}={value.GetInt64()}")
                         : FormattableString.Invariant($"{key}=0")))
