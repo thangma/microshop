@@ -15,7 +15,6 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using Shop.BuildingBlocks.Http;
 using Shop.BuildingBlocks.Messaging;
-using Shop.Messages.Catalog;
 using Shop.Services.Search.Contracts;
 using Shop.Services.Search.Handlers;
 using Testcontainers.PostgreSql;
