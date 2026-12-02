@@ -39,7 +39,7 @@ namespace Shop.Services.Search.Tests;
 /// itself would prove nothing: it has the handler, and Wolverine would route the message in-process -
 /// the illusion that hid the missing route of docs/QUESTIONS.md Q21.
 /// </summary>
-public abstract class SearchHostFixture : IAsyncLifetime
+public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
 {
     private const string _openSearchImage = "opensearchproject/opensearch:2.19.0";
 
@@ -159,6 +159,24 @@ public abstract class SearchHostFixture : IAsyncLifetime
             $"http://{_rabbitmq.Hostname}:{_rabbitmq.GetMappedPublicPort(15672)}");
         _managementAuthorization = Convert.ToBase64String(
             Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}"));
+    }
+
+    /// <summary>Releases the log collectors; xUnit calls this after <see cref="DisposeAsync"/>.</summary>
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>Releases the managed resources this fixture owns.</summary>
+    /// <param name="disposing">Whether the call comes from <see cref="Dispose()"/>.</param>
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _appLog.Dispose();
+            _publisherLog.Dispose();
+        }
     }
 
     public async Task DisposeAsync()
