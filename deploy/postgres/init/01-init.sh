@@ -108,6 +108,12 @@ ALTER DEFAULT PRIVILEGES FOR ROLE ordering_app IN SCHEMA wolverine_core
 -- Nobody but an owner may create objects in the public schema.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 
+-- pgvector installs its type into `public`, and a type is only reachable from a role that may use
+-- that schema. Without this grant every `CREATE TABLE ... vector(N)` of the Recommendation service
+-- fails with `type "vector" does not exist` - a permission error dressed as a syntax one, invisible
+-- to the integration tests because they connect as the superuser (docs/QUESTIONS.md Q25).
+GRANT USAGE ON SCHEMA public TO reco_app;
+
 -- Connection is opt-in: a role that is not listed cannot even connect.
 REVOKE CONNECT ON DATABASE "$SHOP_DB" FROM PUBLIC;
 GRANT CONNECT ON DATABASE "$SHOP_DB" TO core_app, catalog_app, cart_app, ordering_app, payment_app, reco_app, search_app;

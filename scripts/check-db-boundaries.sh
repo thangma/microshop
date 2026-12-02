@@ -100,6 +100,12 @@ done
 expect_success "the vector extension is installed in shop" \
     psql_as catalog_app shop "SELECT extname FROM pg_extension WHERE extname = 'vector'"
 
+# The type lives in `public`, so using it needs USAGE on that schema as well as the extension
+# (docs/QUESTIONS.md Q25). Without this line the Recommendation service dies at start-up with
+# `type "vector" does not exist`, and nothing else in the gate notices.
+expect_success "reco_app can use the vector type" \
+    psql_as reco_app shop "SELECT '[1,2,3]'::vector"
+
 expect_success "keycloak_app can connect to the keycloak database" \
     "${COMPOSE[@]}" exec -T postgres psql --no-psqlrc --set=ON_ERROR_STOP=1 \
     --username keycloak_app --dbname keycloak --command "SELECT 1"
