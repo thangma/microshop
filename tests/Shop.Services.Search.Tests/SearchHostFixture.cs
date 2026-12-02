@@ -305,7 +305,7 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
 
         text.Append(FormattableString.Invariant($"handler match: {_handlerReport}; "));
         text.Append(FormattableString.Invariant($"app wolverine: {_appLog.Matching("Wolverine", 6)}; "));
-        text.Append(FormattableString.Invariant($"app startup: {_appLog.Head("Wolverine", 10)}; "));
+        text.Append(FormattableString.Invariant($"app errors: {_appLog.Matching("Failed to create", 2)}; "));
         text.Append(await BindingsAsync(management));
         text.Append(await CountAsync(
             "select count(*) from wolverine_search.wolverine_incoming_envelopes",
