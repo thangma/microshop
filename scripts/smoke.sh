@@ -23,21 +23,27 @@ POLL_INTERVAL="${POLL_INTERVAL:-1}"
 
 step=0
 
-# dump_logs: when smoke runs inside Gate B, the containers are on this machine and their last lines
-# are the only evidence a reviewer gets in the run annotations.
+# dump_logs: when smoke runs inside Gate B the containers are on this machine, and their last
+# complaints are the only evidence a reviewer gets. Written to stdout on purpose: Gate B captures
+# stdout into .verify/b8.log, and a check that fails without a reason costs a whole run.
 dump_logs() {
     command -v docker >/dev/null 2>&1 || return 0
     [[ -f "$ROOT/deploy/docker-compose.yml" ]] || return 0
     local env_file=()
     [[ -f "$ROOT/deploy/.env" ]] && env_file=(--env-file "$ROOT/deploy/.env")
-    docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml" \
-        logs --no-color --tail=15 core payment gateway bff-web 2>/dev/null |
-        tail -60 || true
+    local -a compose=(docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml")
+    "${compose[@]}" ps --format '{{.Service}} {{.State}} {{.Status}}' 2>&1 | head -10
+    local service
+    for service in core payment gateway; do
+        printf -- '-- %s\n' "$service"
+        "${compose[@]}" logs --no-color --tail=40 "$service" 2>&1 |
+            grep -iE 'error|fail|exception|refused|denied|dead' | tail -6
+    done
 }
 
 fail() {
+    dump_logs
     printf 'FAIL  %s\n' "$1" >&2
-    dump_logs >&2
     exit 1
 }
 
