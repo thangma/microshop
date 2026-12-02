@@ -113,11 +113,11 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 7 - Observability
 
-- [ ] **P7.1 Collector and backends.** otel-collector, Prometheus, Tempo, Loki, Grafana provisioned from files.
+- [x] **P7.1 Collector and backends.** otel-collector, Prometheus, Tempo, Loki, Grafana provisioned from files.
   Verify: `up --wait --profile obs` healthy; Grafana datasources report OK via API.
-- [ ] **P7.2 Instrumentation completeness.** Traces cross HTTP and RabbitMQ (checkout trace contains gateway, bff-web, core, payment spans); logs carry `trace_id`; Wolverine and RabbitMQ metrics exported.
+- [x] **P7.2 Instrumentation completeness.** Traces cross HTTP and RabbitMQ (checkout trace contains gateway, bff-web, core, payment spans); logs carry `trace_id`; Wolverine and RabbitMQ metrics exported.
   Verify: smoke run, then query Tempo for the trace id: spans from gateway, core and payment present.
-- [ ] **P7.3 Dashboards.** Provisioned dashboards per INFRA section 6.
+- [x] **P7.3 Dashboards.** Provisioned dashboards per INFRA section 6.
   Verify: dashboards load via the Grafana API and show data after a smoke run.
 
 **Gate 7:** `./scripts/verify.sh --phase 7` green, including the Tempo check.
