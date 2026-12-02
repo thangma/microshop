@@ -250,8 +250,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
                 continue;
             }
 
-            using JsonDocument parsed = JsonDocument.Parse(
-                await response.Content.ReadAsStringAsync());
+            using var parsed = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
             text.Append(FormattableString.Invariant(
                 $"{queue}: ready={parsed.RootElement.GetProperty("messages_ready").GetInt32()} unacked={parsed.RootElement.GetProperty("messages_unacknowledged").GetInt32()} consumers={parsed.RootElement.GetProperty("consumers").GetInt32()}; "));
