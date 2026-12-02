@@ -135,14 +135,19 @@ public static class ProjectReferenceRules
         return violations;
     }
 
-    /// <summary>Rule 7: nothing references the edge projects; they are the entry points.</summary>
+    /// <summary>
+    /// Rule 7: nothing in the shipping graph references the edge projects; they are the entry points.
+    /// A test project may reference one, because hosting a BFF or the gateway in-process is how its
+    /// endpoints and its resilience are tested (docs/QUESTIONS.md Q18).
+    /// </summary>
     public static IReadOnlyList<string> NobodyReferencesEdgeProjects(IReadOnlyList<ProjectModel> projects)
     {
         ArgumentNullException.ThrowIfNull(projects);
 
         List<string> violations = [];
 
-        foreach (ProjectModel project in projects)
+        foreach (ProjectModel project in projects.Where(project =>
+                     !project.RelativePath.StartsWith("tests/", StringComparison.Ordinal)))
         {
             foreach (string reference in project.ProjectReferences.Where(reference =>
                          IsEdge(reference) && !string.Equals(reference, project.Name, StringComparison.Ordinal)))

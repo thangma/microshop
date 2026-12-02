@@ -17,7 +17,7 @@ public sealed class ProjectReferenceRulesTests
     }
 
     [Fact]
-    public void NobodyReferencesEdgeProjects_AppliesToTestsToo()
+    public void NobodyReferencesEdgeProjects_AppliesToTheShippingGraphOnly()
     {
         IReadOnlyList<string> violations = ProjectReferenceRules.NobodyReferencesEdgeProjects(SolutionModel.AllProjects);
 
@@ -118,6 +118,18 @@ public sealed class ProjectReferenceRulesTests
         ProjectReferenceRules.NobodyReferencesEdgeProjects(projects)
             .ShouldHaveSingleItem()
             .ShouldContain("Shop.Gateway");
+    }
+
+    [Fact]
+    public void NobodyReferencesEdgeProjects_WhenATestProjectHostsAnEdgeProject_AllowsIt()
+    {
+        var tests = new ProjectModel(
+            "Shop.Bff.Tests",
+            "tests/Shop.Bff.Tests/Shop.Bff.Tests.csproj",
+            ["Shop.Bff.Web", "Shop.Bff.Mobile"],
+            []);
+
+        ProjectReferenceRules.NobodyReferencesEdgeProjects([tests]).ShouldBeEmpty();
     }
 
     private static ProjectModel Project(string name, params string[] projectReferences) =>
