@@ -123,6 +123,16 @@ print(len(value))
     fi
 }
 
+# json_array_length: the number of elements of a top-level JSON array (`jq "() | length"` is a
+# syntax error, which is how the first phase-6 S8 step failed).
+json_array_length() {
+    if command -v jq >/dev/null 2>&1; then
+        jq -r 'length'
+    else
+        python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'
+    fi
+}
+
 status_of() { printf '%s' "${1%%$'\t'*}"; }
 body_of() { printf '%s' "${1#*$'\t'}"; }
 
@@ -234,7 +244,7 @@ expect_status "$created_twin" 201 'admin creates a similar product'
 pass 'admin created a similar product for the recommendation'
 
 recommend_for "$ALICE_TOKEN" "$product_id"
-reco_ids=$(printf '%s' "$RECOMMENDED" | json_length '')
+reco_ids=$(printf '%s' "$RECOMMENDED" | json_array_length)
 pass "S8: the product page recommends $reco_ids neighbour(s) within $RECO_SECONDS s"
 
 # The service must never recommend the product to itself.
