@@ -8,6 +8,10 @@ service that opened a trace of its own, a trace Tempo has not flushed yet - and 
 fixes. So this prints the shape of what it found: per trace, the services in it; per service, the
 newest traces it appears in; and the span names of the best candidate.
 
+The smoke run makes dozens of gateway calls after the checkout (the failing-payment case, the
+admin product creation, the cart), so the trace that carries the whole checkout is rarely in the
+newest handful - the search therefore goes deep and stops at the first match.
+
 Usage: tempo-trace-report.py <tempo-url> [--limit N]
 Exits 0 when one trace carries all four services, 1 when it does not, 2 when Tempo does not answer.
 """
@@ -68,7 +72,7 @@ def main(argv: list[str]) -> int:
         return 2
 
     base = argv[1].rstrip("/")
-    limit = 20
+    limit = 100
 
     if "--limit" in argv:
         limit = int(argv[argv.index("--limit") + 1])
@@ -82,6 +86,7 @@ def main(argv: list[str]) -> int:
 
     seen: dict[str, set[str]] = {}
     best: tuple[int, str, set[str], list[str]] | None = None
+    matching: list[str] = []
 
     for entry in gateway_traces + payment_traces:
         trace_id = entry.get("traceID")
@@ -95,10 +100,13 @@ def main(argv: list[str]) -> int:
 
         seen[trace_id] = services
 
+        if REQUIRED.issubset(services):
+            matching.append(trace_id)
+            best = (len(services), trace_id, services, spans)
+            break
+
         if services and (best is None or len(services) > best[0]):
             best = (len(services), trace_id, services, spans)
-
-    matching = [trace_id for trace_id, services in seen.items() if REQUIRED.issubset(services)]
 
     print(f"traces={len(seen)} gateway={len(gateway_traces)} payment={len(payment_traces)}")
 

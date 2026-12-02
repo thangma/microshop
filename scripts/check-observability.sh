@@ -177,17 +177,21 @@ else
 fi
 
 printf 'logs carry the trace id\n'
-# The id the trace probe just matched, so this is the correlation Grafana draws and not a proxy for it.
+# The id the trace probe just matched, so this is the correlation Grafana draws and not a proxy for
+# it. Without a match there is nothing to ask for, and `trace_id=""` would answer with every line.
 trace_id=$(printf '%s\n' "$trace_report" | sed -n 's/^ *match=//p' | head -1)
-log_filter="trace_id=\"$trace_id\""
-now_ns=$(date +%s%N)
-start_ns=$((now_ns - 3600 * 1000000000))
-log_answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
-    --data-urlencode "query={service_name=\"shop-core\"} | $log_filter" \
-    --data-urlencode 'limit=5' \
-    --data-urlencode "start=$start_ns" \
-    --data-urlencode "end=$now_ns" 2>/dev/null) || log_answer=""
-if printf '%s' "$log_answer" | python3 -c '
+
+if [[ -z "$trace_id" ]]; then
+    bad "no checkout trace id from Tempo, so Loki cannot be asked for its lines"
+else
+    now_ns=$(date +%s%N)
+    start_ns=$((now_ns - 3600 * 1000000000))
+    log_answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
+        --data-urlencode "query={service_name=\"shop-core\"} | trace_id=\"$trace_id\"" \
+        --data-urlencode 'limit=5' \
+        --data-urlencode "start=$start_ns" \
+        --data-urlencode "end=$now_ns" 2>/dev/null) || log_answer=""
+    if printf '%s' "$log_answer" | python3 -c '
 import json, sys
 
 try:
@@ -198,10 +202,11 @@ except Exception:
 lines = [value for stream in streams for value in stream["values"]]
 raise SystemExit(0 if lines else 1)
 ' 2>/dev/null; then
-    ok "Loki holds the shop-core lines of that trace ($log_filter)"
-else
-    bad "Loki holds no shop-core line for $log_filter"
-    printf '      %s\n' "$(printf '%s' "$log_answer" | cut -c1-300)" >&2
+        ok "Loki holds the shop-core lines of the trace $trace_id"
+    else
+        bad "Loki holds no shop-core line for the trace $trace_id"
+        printf '      %s\n' "$(printf '%s' "$log_answer" | cut -c1-300)" >&2
+    fi
 fi
 
 if [[ $failures -ne 0 ]]; then
