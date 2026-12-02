@@ -108,18 +108,20 @@ expect_status() { # expect_status <answer> <status> <what>
     [[ $(status_of "$1") == "$2" ]] || fail "$3: expected HTTP $2, got $(status_of "$1") - $(body_of "$1")"
 }
 
-# poll_order <token> <orderId> <expected status> <what>: polls until the order has the status.
+# poll_order <token> <orderId> <expected status> <what>: polls until the order has the status and
+# leaves the answer in POLLED_ORDER. It never runs in a command substitution: a `fail` inside `$( )`
+# would swallow the container logs dump_logs prints for the gate log.
+POLLED_ORDER=""
 poll_order() {
     local token=$1 order_id=$2 expected=$3 what=$4
-    local deadline=$((SECONDS + POLL_SECONDS)) answer status
+    local deadline=$((SECONDS + POLL_SECONDS)) answer status current
     while ((SECONDS < deadline)); do
         answer=$(api "$token" GET "$GATEWAY_URL/bff/web/orders/$order_id")
         status=$(status_of "$answer")
         if [[ $status == 200 ]]; then
-            local current
             current=$(body_of "$answer" | json '.status')
             if [[ $current == "$expected" ]]; then
-                body_of "$answer"
+                POLLED_ORDER=$(body_of "$answer")
                 return 0
             fi
         elif [[ $status != 404 ]]; then
@@ -127,7 +129,7 @@ poll_order() {
         fi
         sleep "$POLL_INTERVAL"
     done
-    fail "$what: the order was not $expected within $POLL_SECONDS s"
+    fail "$what: the order was not $expected within $POLL_SECONDS s (last: $answer)"
 }
 
 on_stderr() {
@@ -177,7 +179,8 @@ order_id=$(body_of "$checked_out" | json '.orderId')
 [[ -n $order_id ]] || fail "checkout answered without an orderId: $(body_of "$checked_out")"
 pass "alice checked out ($order_id, Idempotency-Key $idempotency_key)"
 
-order=$(poll_order "$ALICE_TOKEN" "$order_id" Confirmed 'happy path')
+poll_order "$ALICE_TOKEN" "$order_id" Confirmed 'happy path'
+order=$POLLED_ORDER
 [[ $(printf '%s' "$order" | json '.cancelReason') == '' ]] || fail "a confirmed order carries a cancel reason: $order"
 pass 'the order reached Confirmed'
 
@@ -212,7 +215,8 @@ expect_status "$checked_out_fail" 202 'alice checks out with the mock failing'
 order_fail=$(body_of "$checked_out_fail" | json '.orderId')
 pass "alice checked out ($order_fail) with the payment mock failing"
 
-cancelled=$(poll_order "$ALICE_TOKEN" "$order_fail" Cancelled 'payment failure')
+poll_order "$ALICE_TOKEN" "$order_fail" Cancelled 'payment failure'
+cancelled=$POLLED_ORDER
 reason=$(printf '%s' "$cancelled" | json '.cancelReason')
 [[ $reason == PaymentFailed ]] || fail "the order was cancelled with reason '$reason', expected PaymentFailed"
 pass 'the order reached Cancelled with PaymentFailed'
