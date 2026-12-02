@@ -36,8 +36,12 @@ queues() {
     }
 
     local answer
-    answer=$(curl -fsS -m 5 -u "$user:$pass" "$MANAGEMENT_URL/api/queues/%2Fshop" 2>/dev/null) || {
-        printf 'queues: the management API did not answer at %s\n' "$MANAGEMENT_URL"
+    answer=$(curl -fsS -m 10 -u "$user:$pass" "$MANAGEMENT_URL/api/queues/%2Fshop" 2>/dev/null) || {
+        # The HTTP API needs the broker to be healthy; rabbitmqctl needs nothing but the container.
+        printf 'queues (rabbitmqctl):\n'
+        docker compose -f "$COMPOSE_FILE" --profile core exec -T rabbitmq \
+            rabbitmqctl -p "$(dev_env_value RABBITMQ_DEFAULT_VHOST || echo shop)" list_queues name messages_ready messages_unacknowledged consumers 2>&1 |
+            grep -vE '^Timeout|^Listing|^$' | head -12
         return 0
     }
 

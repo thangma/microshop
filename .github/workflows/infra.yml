@@ -130,6 +130,11 @@ jobs:
               tail -6 | tr '\n' '|' | cut -c1-900)
             [[ -n "$message" ]] && echo "::error title=log $service::$message"
           done
+          # The unfiltered tail of core: the saga logs every decision at Information level, and the
+          # filtered view above only keeps the words 'error' and 'fail'.
+          tail=$(docker compose -f deploy/docker-compose.yml --profile core --profile apps \
+            logs --no-color --tail=400 core 2>/dev/null | tail -14 | tr '\n' '|' | cut -c1-900)
+          [[ -n "$tail" ]] && echo "::error title=core tail::$tail"
           exit 0
 
       - name: Upload verification evidence

@@ -147,6 +147,10 @@ services:
       ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=core_app;Password=${CORE_DB_PASSWORD:?set CORE_DB_PASSWORD in deploy/.env}
       Messaging__Schema: wolverine_core
       Messaging__Exchange: shop.events
+      # Wolverine's own routing decisions are the only way to see where a message went; the demo
+      # stack is a teaching tool, so the framework logs at Debug here.
+      Logging__LogLevel__Wolverine: Debug
+      Logging__LogLevel__Wolverine__RabbitMQ: Debug
       Rabbit__Host: rabbitmq
       Rabbit__Port: "5672"
       Rabbit__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-shop}
