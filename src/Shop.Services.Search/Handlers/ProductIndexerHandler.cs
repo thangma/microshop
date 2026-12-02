@@ -8,7 +8,7 @@ namespace Shop.Services.Search.Handlers;
 /// refuses an older version, and Wolverine's inbox refuses a repeated envelope
 /// (docs/CONVENTIONS.md section 5). Static class, like every other handler in this repository.
 /// </summary>
-public static class ProductIndexer
+public static class ProductIndexerHandler
 {
     /// <summary>Indexes a created or changed product.</summary>
     /// <param name="message">The event.</param>

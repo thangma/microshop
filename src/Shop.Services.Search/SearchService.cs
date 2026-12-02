@@ -75,8 +75,8 @@ public static class SearchService
 
         // The service assembles its own handlers, so the assembly is named explicitly - the host may be
         // a test host whose entry assembly knows nothing about Search.
-        options.ApplicationAssembly = typeof(ProductIndexer).Assembly;
-        options.Discovery.IncludeAssembly(typeof(ProductIndexer).Assembly);
+        options.ApplicationAssembly = typeof(ProductIndexerHandler).Assembly;
+        options.Discovery.IncludeAssembly(typeof(ProductIndexerHandler).Assembly);
 
         // One queue for both product events, exactly like every other consumer of the exchange
         // (docs/ARCHITECTURE.md section 6.6).

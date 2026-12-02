@@ -138,7 +138,7 @@ public abstract class SearchHostFixture : IAsyncLifetime, IDisposable
             SearchService.ConfigureMessaging(options);
 
             // Wolverine's own answer to "is this type a handler?", printed when a message is lost.
-            _handlerReport = options.DescribeHandlerMatch(typeof(ProductIndexer));
+            _handlerReport = options.DescribeHandlerMatch(typeof(ProductIndexerHandler));
         }, entityFrameworkTransactions: false);
         builder.Services.AddSearchService(builder.Configuration);
 
