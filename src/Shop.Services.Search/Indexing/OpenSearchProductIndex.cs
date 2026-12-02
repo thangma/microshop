@@ -12,7 +12,7 @@ namespace Shop.Services.Search.Indexing;
 /// (create, index, delete, search) and the request bodies are easier to read as JSON than through a
 /// builder API (docs/QUESTIONS.md Q22).
 /// </summary>
-public sealed class OpenSearchProductIndex : IProductIndex
+public sealed partial class OpenSearchProductIndex : IProductIndex
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
@@ -262,10 +262,7 @@ public sealed class OpenSearchProductIndex : IProductIndex
         // already applied a message at least as new as this one.
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict)
         {
-            _logger.LogInformation(
-                "Ignored {Operation}: the index holds a newer version or no document ({Status})",
-                operation,
-                response.StatusCode);
+            LogIgnored(_logger, operation, response.StatusCode);
 
             return;
         }
@@ -284,4 +281,8 @@ public sealed class OpenSearchProductIndex : IProductIndex
     private static string Version(int version) => version.ToString(CultureInfo.InvariantCulture);
 
     private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
+
+    // Source-generated: the status code is an enum and would box on every ignored message (CA1873).
+    [LoggerMessage(Level = LogLevel.Information, Message = "Ignored {Operation}: the index holds a newer version or no document ({Status})")]
+    private static partial void LogIgnored(ILogger logger, string operation, HttpStatusCode status);
 }
