@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Primitives;
 
 namespace Shop.BuildingBlocks.Http;
 
@@ -20,7 +21,7 @@ public sealed class TokenForwardingHandler(IHttpContextAccessor accessor) : Dele
         ArgumentNullException.ThrowIfNull(request);
 
         if (accessor.HttpContext is { } context
-            && context.Request.Headers.TryGetValue(AuthorizationHeader, out var token)
+            && context.Request.Headers.TryGetValue(AuthorizationHeader, out StringValues token)
             && !string.IsNullOrWhiteSpace(token))
         {
             request.Headers.TryAddWithoutValidation(AuthorizationHeader, token.ToString());

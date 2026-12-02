@@ -133,7 +133,7 @@ public sealed class ResilienceHandler(
 
         for (int attempt = 1; attempt <= attempts; attempt++)
         {
-            using HttpRequestMessage copy = Clone(request, body);
+            using var copy = Clone(request, body);
             using CancellationTokenSource timeout =
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(settings.Timeout);

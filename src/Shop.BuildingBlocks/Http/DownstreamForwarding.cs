@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Primitives;
 
 namespace Shop.BuildingBlocks.Http;
 
@@ -63,7 +64,7 @@ public static class DownstreamForwarding
             }
         }
 
-        if (context.Request.Headers.TryGetValue(IdempotencyKeyHeader, out var idempotencyKey))
+        if (context.Request.Headers.TryGetValue(IdempotencyKeyHeader, out StringValues idempotencyKey))
         {
             request.Headers.TryAddWithoutValidation(IdempotencyKeyHeader, idempotencyKey.ToString());
         }
