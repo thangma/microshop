@@ -11,7 +11,7 @@ RUN dotnet restore src/Shop.Bff.Web/Shop.Bff.Web.csproj
 
 COPY src/ src/
 RUN dotnet publish src/Shop.Bff.Web/Shop.Bff.Web.csproj \
-    -c Release --no-restore -o /app --use-current-runtime=false
+    -c Release --no-restore -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
