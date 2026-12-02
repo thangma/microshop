@@ -340,7 +340,7 @@ public sealed class E2EFixture : IAsyncLifetime
 
         Ensure(response, System.Net.HttpStatusCode.OK, $"POST {Keycloak}realms/shop/protocol/openid-connect/token");
 
-        using JsonDocument token = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        using var token = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
 
         return token.RootElement.GetProperty("access_token").GetString()!;
     }
