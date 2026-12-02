@@ -12,7 +12,7 @@ namespace Shop.Services.Search.Tests;
 [Collection(PostgresSearchGroup.Name)]
 public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
 {
-    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _budget = TimeSpan.FromSeconds(5);
 
     [Fact]
     public async Task A_published_product_is_searchable_through_full_text_search()
@@ -29,7 +29,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
             "VND",
             1));
 
-        ProductSearchResponse response = await fixture.WaitForProductAsync(productId, "tripod", Budget);
+        ProductSearchResponse response = await fixture.WaitForProductAsync(productId, "tripod", _budget);
 
         ProductSearchItem item = response.Items.First(hit => hit.ProductId == productId);
 
@@ -52,7 +52,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
             "VND",
             1));
 
-        await fixture.WaitForProductAsync(productId, "sealing", Budget);
+        await fixture.WaitForProductAsync(productId, "sealing", _budget);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-PG-BAG", "Camera Bag", "Fits one body", "bags", 800000m, "VND", 4));
 
-        await fixture.WaitForProductAsync(productId, "Camera Bag", Budget);
+        await fixture.WaitForProductAsync(productId, "Camera Bag", _budget);
 
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-PG-BAG", "Camera Bag Old", "Fits nothing", "bags", 100000m, "VND", 3));
@@ -83,10 +83,10 @@ public sealed class PostgresSearchTests(PostgresSearchFixture fixture)
         await fixture.Bus.PublishAsync(new ProductUpserted(
             productId, "SKU-PG-STRAP", "Neck Strap", "Leather", "bags", 250000m, "VND", 1));
 
-        await fixture.WaitForProductAsync(productId, "Neck Strap", Budget);
+        await fixture.WaitForProductAsync(productId, "Neck Strap", _budget);
 
         await fixture.Bus.PublishAsync(new ProductDeleted(productId, 2));
 
-        await fixture.WaitForProductToLeaveAsync(productId, "Neck Strap", Budget);
+        await fixture.WaitForProductToLeaveAsync(productId, "Neck Strap", _budget);
     }
 }

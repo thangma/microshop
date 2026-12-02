@@ -26,7 +26,7 @@ internal static class SearchEndpoints
     {
         ArgumentNullException.ThrowIfNull(index);
 
-        ProductSearchQuery query = new(
+        var query = new ProductSearchQuery(
             q?.Trim() ?? string.Empty,
             category?.Trim() ?? string.Empty,
             Math.Max(page ?? 1, 1),

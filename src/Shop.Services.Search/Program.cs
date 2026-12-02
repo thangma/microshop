@@ -25,7 +25,12 @@ SearchService.MapEndpoints(app);
 // index; a cluster that is not up yet fails the start, and compose restarts the container.
 await SearchService.InitializeAsync(app.Services);
 
-app.Logger.LogInformation("Search answers from the {Backend} backend", SearchService.Backend(app.Services));
+// Guarded so the backend name is only computed when Information is on (CA1873): the argument is a
+// service lookup, not a constant.
+if (app.Logger.IsEnabled(LogLevel.Information))
+{
+    app.Logger.LogInformation("Search answers from the {Backend} backend", SearchService.Backend(app.Services));
+}
 
 app.Run();
 

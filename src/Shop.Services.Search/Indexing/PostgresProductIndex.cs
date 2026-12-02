@@ -12,7 +12,7 @@ public sealed class PostgresProductIndex : IProductIndex
     /// <summary>The schema this index owns; <c>deploy/postgres/init/01-init.sh</c> creates it.</summary>
     public const string Schema = "search";
 
-    private const string CreateTable = """
+    private const string _createTable = """
         CREATE SCHEMA IF NOT EXISTS search;
         CREATE TABLE IF NOT EXISTS search.products (
             product_id uuid PRIMARY KEY,
@@ -45,7 +45,7 @@ public sealed class PostgresProductIndex : IProductIndex
     /// <inheritdoc />
     public async Task EnsureIndexAsync(CancellationToken cancellationToken)
     {
-        await using NpgsqlCommand command = _dataSource.CreateCommand(CreateTable);
+        await using NpgsqlCommand command = _dataSource.CreateCommand(_createTable);
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -165,7 +165,7 @@ public sealed class PostgresProductIndex : IProductIndex
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        NpgsqlDataSourceBuilder builder = new(connectionString);
+        var builder = new NpgsqlDataSourceBuilder(connectionString);
         builder.ConnectionStringBuilder.SearchPath = Schema;
 
         return builder.Build();

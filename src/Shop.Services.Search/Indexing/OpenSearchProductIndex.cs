@@ -14,11 +14,11 @@ namespace Shop.Services.Search.Indexing;
 /// </summary>
 public sealed partial class OpenSearchProductIndex : IProductIndex
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions _serializerOptions = new(JsonSerializerDefaults.Web);
 
-    private static readonly string[] SearchFields = ["name^3", "description"];
+    private static readonly string[] _searchFields = ["name^3", "description"];
 
-    private static readonly string[] SourceFields = ["productId", "sku", "name", "price", "currency"];
+    private static readonly string[] _sourceFields = ["productId", "sku", "name", "price", "currency"];
 
     private readonly HttpClient _client;
     private readonly SearchOptions _options;
@@ -47,7 +47,7 @@ public sealed partial class OpenSearchProductIndex : IProductIndex
     /// <inheritdoc />
     public async Task EnsureIndexAsync(CancellationToken cancellationToken)
     {
-        using HttpRequestMessage head = new(HttpMethod.Head, IndexName);
+        using var head = new HttpRequestMessage(HttpMethod.Head, IndexName);
         using HttpResponseMessage existing = await _client.SendAsync(head, cancellationToken).ConfigureAwait(false);
 
         if (existing.IsSuccessStatusCode)
@@ -76,9 +76,9 @@ public sealed partial class OpenSearchProductIndex : IProductIndex
                     },
                 },
             },
-            SerializerOptions);
+            _serializerOptions);
 
-        using HttpRequestMessage request = new(HttpMethod.Put, IndexName) { Content = Json(body) };
+        using var request = new HttpRequestMessage(HttpMethod.Put, IndexName) { Content = Json(body) };
         using HttpResponseMessage created = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         if (created.StatusCode is HttpStatusCode.BadRequest)
@@ -113,15 +113,15 @@ public sealed partial class OpenSearchProductIndex : IProductIndex
                 ["currency"] = document.Currency,
                 ["version"] = document.Version,
             },
-            SerializerOptions);
+            _serializerOptions);
 
         // `external_gte` makes the cluster refuse an older version, which is the consumer rule of
         // docs/CONTRACTS.md section 1: a duplicate or a reordered event is a no-op, not a rewrite.
-        Uri target = new(
+        var target = new Uri(
             $"{IndexName}/_doc/{document.ProductId}?version={Version(document.Version)}&version_type=external_gte",
             UriKind.Relative);
 
-        using HttpRequestMessage request = new(HttpMethod.Put, target) { Content = Json(body) };
+        using var request = new HttpRequestMessage(HttpMethod.Put, target) { Content = Json(body) };
         using HttpResponseMessage response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         await AcceptAsync(response, FormattableString.Invariant($"index {document.ProductId}"), cancellationToken)
@@ -131,11 +131,11 @@ public sealed partial class OpenSearchProductIndex : IProductIndex
     /// <inheritdoc />
     public async Task DeleteAsync(Guid productId, int version, CancellationToken cancellationToken)
     {
-        Uri target = new(
+        var target = new Uri(
             $"{IndexName}/_doc/{productId}?version={Version(version)}&version_type=external_gte",
             UriKind.Relative);
 
-        using HttpRequestMessage request = new(HttpMethod.Delete, target);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, target);
         using HttpResponseMessage response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         await AcceptAsync(response, FormattableString.Invariant($"delete {productId}"), cancellationToken)
@@ -156,7 +156,7 @@ public sealed partial class OpenSearchProductIndex : IProductIndex
                 multi_match = new
                 {
                     query = query.Text,
-                    fields = SearchFields,
+                    fields = _searchFields,
                     fuzziness = "AUTO",
                 },
             });
@@ -182,7 +182,7 @@ public sealed partial class OpenSearchProductIndex : IProductIndex
                 ["from"] = query.Offset,
                 ["size"] = query.PageSize,
                 ["track_total_hits"] = true,
-                ["_source"] = SourceFields,
+                ["_source"] = _sourceFields,
                 ["query"] = new Dictionary<string, object>(StringComparer.Ordinal)
                 {
                     ["bool"] = new Dictionary<string, object>(StringComparer.Ordinal)
@@ -192,9 +192,9 @@ public sealed partial class OpenSearchProductIndex : IProductIndex
                     },
                 },
             },
-            SerializerOptions);
+            _serializerOptions);
 
-        using HttpRequestMessage request = new(HttpMethod.Post, $"{IndexName}/_search") { Content = Json(body) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{IndexName}/_search") { Content = Json(body) };
         using HttpResponseMessage response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         response.EnsureSuccessStatusCode();

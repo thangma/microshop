@@ -86,10 +86,10 @@ public abstract class SearchHostFixture : IAsyncLifetime
             openSearchUrl = $"http://{_openSearch.Hostname}:{_openSearch.GetMappedPublicPort(9200)}";
         }
 
-        Uri amqp = new(_rabbitmq.GetConnectionString());
+        var amqp = new Uri(_rabbitmq.GetConnectionString());
         string[] credentials = amqp.UserInfo.Split(':');
 
-        Dictionary<string, string?> settings = new(StringComparer.Ordinal)
+        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["ConnectionStrings:Search"] = _postgres.GetConnectionString(),
             ["ConnectionStrings:Messaging"] = _postgres.GetConnectionString(),
@@ -185,7 +185,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
     internal async Task<ProductSearchResponse> WaitForProductAsync(Guid productId, string text, TimeSpan timeout)
     {
         DateTime deadline = DateTime.UtcNow.Add(timeout);
-        ProductSearchResponse last = new([], 0);
+        var last = new ProductSearchResponse([], 0);
 
         while (DateTime.UtcNow < deadline)
         {
@@ -231,7 +231,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
 
     private static async Task<IMessageBus> StartPublisherAsync(Dictionary<string, string?> settings)
     {
-        Dictionary<string, string?> publisherSettings = new(settings, StringComparer.Ordinal)
+        var publisherSettings = new Dictionary<string, string?>(settings, StringComparer.Ordinal)
         {
             // Its own schema: the publisher is a different process in production and must not share
             // the service's inbox tables even here.
@@ -242,7 +242,7 @@ public abstract class SearchHostFixture : IAsyncLifetime
         builder.Configuration.AddInMemoryCollection(publisherSettings);
         builder.Logging.ClearProviders();
 
-        MessagingOptions messaging = new();
+        var messaging = new MessagingOptions();
         builder.Configuration.GetSection(MessagingOptions.SectionName).Bind(messaging);
         messaging.ConnectionString = builder.Configuration.GetConnectionString(MessagingOptions.ConnectionStringName)
             ?? string.Empty;
