@@ -234,6 +234,14 @@ else
             --data-urlencode "start=$(( $(date +%s%N) - 900 * 1000000000 ))" \
             --data-urlencode "end=$(date +%s%N)" 2>/dev/null | cut -c1-200) || reachable=""
         printf '      any shop-core line in the window: %s\n' "${reachable:-none}" >&2
+        # And whether Loki receives *anything*: a pipeline that ships no logs at all is a different
+        # bug from one that ships every service but shop-core.
+        anyone=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
+            --data-urlencode 'query={service_name=~".+"}' \
+            --data-urlencode 'limit=1' \
+            --data-urlencode "start=$(( $(date +%s%N) - 900 * 1000000000 ))" \
+            --data-urlencode "end=$(date +%s%N)" 2>/dev/null | cut -c1-200) || anyone=""
+        printf '      any line from any service in the window: %s\n' "${anyone:-none}" >&2
     fi
 fi
 
