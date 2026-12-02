@@ -135,6 +135,12 @@ jobs:
           tail=$(docker compose -f deploy/docker-compose.yml --profile core --profile apps \
             logs --no-color --tail=400 core 2>/dev/null | tail -14 | tr '\n' '|' | cut -c1-900)
           [[ -n "$tail" ]] && echo "::error title=core tail::$tail"
+          # What Wolverine said about the handlers that failed, which is what a dead-lettered message means.
+          handlers=$(docker compose -f deploy/docker-compose.yml --profile core --profile apps \
+            logs --no-color --tail=1500 core 2>/dev/null |
+            grep -iE 'moving|dead letter|handler|reservest|exception|unhandled' |
+            grep -viE 'Health|Diagnostics\[2\]' | tail -8 | tr '\n' '|' | cut -c1-900)
+          [[ -n "$handlers" ]] && echo "::error title=core handlers::$handlers"
           exit 0
 
       - name: Upload verification evidence

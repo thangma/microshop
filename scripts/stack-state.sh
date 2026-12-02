@@ -36,7 +36,7 @@ queues() {
     }
 
     local answer
-    answer=$(curl -fsS -m 10 -u "$user:$pass" "$MANAGEMENT_URL/api/queues/%2Fshop" 2>/dev/null) || {
+    answer=$(curl -fsS -m 10 -u "$user:$pass" "$MANAGEMENT_URL/api/queues/shop" 2>/dev/null) || {
         # The HTTP API needs the broker to be healthy; rabbitmqctl needs nothing but the container.
         printf 'queues (rabbitmqctl):\n'
         docker compose -f "$COMPOSE_FILE" --profile core exec -T rabbitmq \
@@ -52,6 +52,25 @@ for queue in queues:
         queue["name"], queue["messages_ready"], queue["messages_unacknowledged"], queue["consumers"]))'
 }
 
+dead_letter_peek() {
+    local user pass
+    user=$(dev_env_value RABBITMQ_DEFAULT_USER)
+    pass=$(dev_env_value RABBITMQ_DEFAULT_PASS)
+    [[ -n "$user" && -n "$pass" ]] || return 0
+
+    local answer
+    answer=$(curl -fsS -m 10 -u "$user:$pass" -H 'Content-Type: application/json' \
+        -X POST "$MANAGEMENT_URL/api/queues/shop/wolverine-dead-letter-queue/get" \
+        -d '{"count": 5, "ackmode": "ack_requeue_true", "encoding": "auto"}' 2>/dev/null) || return 0
+
+    printf '%s' "$answer" | python3 -c 'import json, sys
+for message in json.load(sys.stdin):
+    properties = message.get("properties", {})
+    print("dead-letter %s headers=%s" % (
+        message.get("routing_key", "<none>"),
+        json.dumps(properties.get("headers", {}))[:200]))' 2>/dev/null || true
+}
+
 sql() { # sql <label> <query>: one line of output, or the reason there is none
     local label=$1 query=$2 answer
     answer=$(docker compose -f "$COMPOSE_FILE" --profile core exec -T postgres \
@@ -64,6 +83,7 @@ sql() { # sql <label> <query>: one line of output, or the reason there is none
 }
 
 queues
+dead_letter_peek
 sql orders "select status || '=' || count(*) from ordering.orders group by status"
 sql reservations "select state || '=' || count(*) from catalog.reservations group by state"
 sql carts "select status || '=' || count(*) from cart.carts group by status"
