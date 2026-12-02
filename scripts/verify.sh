@@ -200,7 +200,7 @@ gate_a_storefront() {
     [[ -d $storefront ]] || { echo 'web/storefront is missing' >&2; return 1; }
     command -v npm >/dev/null 2>&1 || { echo 'npm is not installed' >&2; return 1; }
 
-    (cd "$storefront" && npm ci --no-audit --no-fund && npm run lint && npm run build)
+    (cd "$storefront" && npm ci --no-audit --no-fund && npm run lint && npm run build && rm -rf .next)
 }
 
 # --- gate A ------------------------------------------------------------------------------
@@ -259,7 +259,14 @@ gate_b_up() {
     local profiles
     profiles=$(profiles_for_phase "$PHASE")
     # shellcheck disable=SC2086 # intentional word splitting of the profile flags
-    docker compose -f deploy/docker-compose.yml --profile $profiles up -d --wait --build
+    docker compose -f deploy/docker-compose.yml --profile $profiles up -d --wait --build || return 1
+
+    # The images are built; the layer cache behind them is not needed again in this run and is worth
+    # gigabytes. On the CI runner that difference is the space between "the stack runs" and a full
+    # disk, which reads as unrelated failures: Postgres refusing to migrate, Loki's ingester dying.
+    if [[ -n "${CI:-}" ]] && have_docker; then
+        docker builder prune -af >/dev/null 2>&1 || true
+    fi
 }
 
 gate_b_health() {
