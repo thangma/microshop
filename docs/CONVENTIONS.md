@@ -56,6 +56,7 @@ loading assemblies; a violation is proven to fail with an in-memory graph, not b
 
 - Naming: events are past tense (`ProductUpserted`), commands are imperative (`ReserveStock`). Names and payloads come from `docs/CONTRACTS.md` only.
 - Handlers are small classes with `Handle` methods. Return follow-up messages via return values or `OutgoingMessages`; do not call the bus mid-method.
+- The **publisher** declares the route of every message it sends, with `PublishToShopEvents<TMessage>()`: routing is per process, so a command handled in another container needs its route in the host that sends it, even when the receiving service also declares one (`docs/QUESTIONS.md` Q21).
 - Use the EF Core transactional integration so state change and outbox write commit together. Never publish before the transaction commits.
 - Idempotency: (a) rely on Wolverine's durable inbox de-duplication, (b) make the handler safe on replay with a natural key (for example unique `(order_id, product_id)` on reservations). A replay must produce no second side effect and no error.
 - Breaking payload change: add `V2` suffix as a new type, run both for one release. Additive optional fields are allowed without a new version.

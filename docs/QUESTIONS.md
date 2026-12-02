@@ -180,3 +180,23 @@
 **Reason.** One section of configuration describes the topology, and every host reads only the subset it needs (the validator skips blank addresses, and the gateway throws only when *its* two are missing). Options are resolved lazily, so a host - and the test fixture - may add configuration at any point before the first request. The guard is a `RequiresCustomer(path)` predicate rather than a route table, so the same rule holds for `/bff/web/cart`, `/bff/mobile/cart` and the order paths without listing them twice.
 
 **Pin.** `Yarp.ReverseProxy` 2.3.0 (MIT, the version the upstream repository tags as newest; CONVENTIONS section 2 already names YARP as the gateway library).
+
+## Q20 - The shared messaging schema is writable by every module role (phase-5 gate)
+
+**Decision.** `deploy/postgres/init/01-init.sh` grants `SELECT, INSERT, UPDATE, DELETE` on every table of `wolverine_core` (and `USAGE, SELECT` on its sequences) to `catalog_app`, `cart_app` and `ordering_app`, and the same rights are attached to future tables through `ALTER DEFAULT PRIVILEGES` for all four roles that may create them. `scripts/check-db-boundaries.sh` asserts the privileges as part of Gate B step `B3`.
+
+**Alternatives.** One messaging connection for the whole Core host (a single `core_app` role used by every module): it removes the grant question, and it breaks the rule this project spends a whole scenario (`S10`) proving - a module that can write another module's schema can also read it, and the boundary becomes a convention instead of a permission. A private `wolverine_<module>` schema per module: three outbox/inbox/saga schemas inside one PostgreSQL database, three sets of tables to migrate and a saga that would still live in one of them; the extra isolation buys nothing, because the shared schema holds no business data.
+
+**Reason.** The saga, the outbox and the inbox live in `wolverine_core` and a handler writes them **with its own connection** (`[Transactional(typeof(CatalogDbContext))]`, `AddDbContextWithWolverineIntegration`). `USAGE` on the schema is not a right to touch a table somebody else created, and the tables are created by whoever runs first (`core_app`), long after the init script. The failure mode is invisible in the test suite: the integration tests connect to Testcontainers as a superuser, so only a container run shows it. It did - `catalog.reserve-stock` was dead-lettered and every checkout stayed `Pending` - which is why the check now lives in `B3`, next to the boundary assertions it must not weaken.
+
+**Consequence for dev machines.** The grants are applied by the init script, i.e. on first boot of an empty volume. A stack whose volume predates this change keeps the old grants; `docker compose ... down -v` then `up --wait` recreates it (recorded in `docs/INFRA.md` section 8).
+
+## Q21 - Ordering declares the routes of the commands it sends to another process (phase-5 gate)
+
+**Decision.** `OrderingModule.ConfigureMessaging` calls `options.PublishToShopEvents<AuthorizePayment>()` and `options.PublishToShopEvents<VoidPayment>()`, so both commands are published to `shop.events` under `payment.authorize-payment` / `payment.void-payment` and land in the `payment` queue through the binding the Payment service declares.
+
+**Alternatives.** `ToRabbitQueue("payment")` - publishing straight into the queue bypasses the topic exchange that `docs/CONTRACTS.md` section 1 documents for every message, and it would make the queue name a second source of truth. Declaring the route only in the Payment service (the previous state): routing rules are **per process**, and the Payment service declaring where its own commands go says nothing about the Core host that publishes them.
+
+**Reason.** A message with no route is dropped with one log line, so nothing failed loudly: the saga reserved the stock, wrote `Pending`, and stopped. The test suite could not catch it either - `tests/Shop.Modules.Ordering.Tests` hosts the Core modules **and** Payment's handlers in one process, so Wolverine found a local handler for `AuthorizePayment` and never needed a route to the broker. The guard is therefore the smoke test (`B8`), which runs the real two-process topology through the gateway; a unit test cannot see a route that only matters across processes.
+
+**Consequence for CONTRACTS.** No payload or endpoint changed: both commands are already listed with their routing keys. What is new is the rule that the *publisher* declares the route, which is now stated in `docs/CONVENTIONS.md` section 5.

@@ -142,3 +142,6 @@ Minimal mode for small machines: `core` + `apps`, `Embeddings__Provider=fake`, s
 - Keycloak takes tens of seconds to become ready; healthcheck needs a generous `start_period`.
 - RabbitMQ queue type cannot be changed after creation; delete the volume if topology changes.
 - Never use `latest` tags.
+- `deploy/postgres/init/01-init.sh` runs on the **first** boot of an empty volume only. A volume created
+  before a grant change keeps the old privileges, so `docker compose ... down -v` and `up -d --wait` is
+  the fix; `./scripts/check-db-boundaries.sh` (`B3`) says which grant is missing (`docs/QUESTIONS.md` Q20).
