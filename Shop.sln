@@ -51,6 +51,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Shop.Gateway.Tests", "tests
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Shop.Bff.Tests", "tests\Shop.Bff.Tests\Shop.Bff.Tests.csproj", "{85388659-F0F4-4AF3-9BF1-ED2E73447671}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Shop.Services.Recommendation.Tests", "tests\Shop.Services.Recommendation.Tests\Shop.Services.Recommendation.Tests.csproj", "{2E7C6F0A-5D4B-4C31-9F52-6B8E4A1D7C93}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -153,6 +155,10 @@ Global
 		{FD4FF077-C1B3-4493-9529-64A82D42C0EF}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{FD4FF077-C1B3-4493-9529-64A82D42C0EF}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{FD4FF077-C1B3-4493-9529-64A82D42C0EF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2E7C6F0A-5D4B-4C31-9F52-6B8E4A1D7C93}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2E7C6F0A-5D4B-4C31-9F52-6B8E4A1D7C93}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2E7C6F0A-5D4B-4C31-9F52-6B8E4A1D7C93}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2E7C6F0A-5D4B-4C31-9F52-6B8E4A1D7C93}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
