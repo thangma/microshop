@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Shop.BuildingBlocks.Auth;
 using Shop.BuildingBlocks.Http;
@@ -34,26 +35,35 @@ public static class Gateway
             .Validate(options => options.Validate().Count == 0, "Gateway settings are not usable.")
             .ValidateOnStart();
 
-        DownstreamsOptions downstreams = configuration.GetSection(DownstreamsOptions.SectionName)
-            .Get<DownstreamsOptions>() ?? new DownstreamsOptions();
+        // Both sections are read through IOptions, never eagerly: a host (and a test) can still add
+        // configuration sources after this call, which is exactly what WebApplicationFactory does.
+        services.AddOptions<DownstreamsOptions>()
+            .Bind(configuration.GetSection(DownstreamsOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<DownstreamsOptions>, DownstreamsOptionsValidator>();
 
-        services.AddReverseProxy().LoadFromMemory(Routes(), Clusters(downstreams));
+        services.AddSingleton<IProxyConfigProvider, GatewayProxyConfig>();
+        services.AddReverseProxy();
 
         services.AddRateLimiter(options =>
         {
-            GatewayOptions gateway = configuration.GetSection(GatewayOptions.SectionName).Get<GatewayOptions>()
-                ?? new GatewayOptions();
-
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                PartitionKey(context),
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = gateway.PermitLimit,
-                    Window = gateway.Window,
-                    QueueLimit = 0,
-                    AutoReplenishment = true,
-                }));
+            options.AddPolicy(RateLimitPolicy, context =>
+            {
+                GatewayOptions gateway = context.RequestServices
+                    .GetRequiredService<IOptions<GatewayOptions>>()
+                    .Value;
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    PartitionKey(context),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = gateway.PermitLimit,
+                        Window = gateway.Window,
+                        QueueLimit = 0,
+                        AutoReplenishment = true,
+                    });
+            });
         });
 
         return services;
@@ -136,42 +146,6 @@ public static class Gateway
         return path.Contains("/cart", StringComparison.OrdinalIgnoreCase)
             || path.Contains("/orders", StringComparison.OrdinalIgnoreCase);
     }
-
-    private static IReadOnlyList<RouteConfig> Routes() =>
-    [
-        new()
-        {
-            RouteId = "bff-web",
-            ClusterId = "bff-web",
-            Match = new RouteMatch { Path = "/bff/web/{**catch-all}" },
-        },
-        new()
-        {
-            RouteId = "bff-mobile",
-            ClusterId = "bff-mobile",
-            Match = new RouteMatch { Path = "/bff/mobile/{**catch-all}" },
-        },
-    ];
-
-    private static IReadOnlyList<ClusterConfig> Clusters(DownstreamsOptions downstreams) =>
-    [
-        new()
-        {
-            ClusterId = "bff-web",
-            Destinations = new Dictionary<string, DestinationConfig>(StringComparer.Ordinal)
-            {
-                ["bff-web"] = new() { Address = downstreams.BffWeb },
-            },
-        },
-        new()
-        {
-            ClusterId = "bff-mobile",
-            Destinations = new Dictionary<string, DestinationConfig>(StringComparer.Ordinal)
-            {
-                ["bff-mobile"] = new() { Address = downstreams.BffMobile },
-            },
-        },
-    ];
 
     /// <summary>One window per client: per authenticated customer when there is one, per address otherwise.</summary>
     private static string PartitionKey(HttpContext context)
