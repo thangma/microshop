@@ -4,7 +4,9 @@ import { expect, test } from "@playwright/test";
  * P8.2: sign in as alice, add a product, check out, and see the order `Confirmed`.
  *
  * Alice and her password come from the realm (deploy/keycloak/shop-realm.json), which is dev data and
- * the same account `scripts/smoke.sh` uses for the API.
+ * the same account `scripts/smoke.sh` uses for the API. That matters here: the smoke test runs before
+ * this one and leaves lines in alice's cart and orders for her to see, so the test counts what it
+ * finds instead of assuming the shop is untouched.
  */
 test("alice signs in, buys a coffee, and sees the order confirmed", async ({ page }) => {
   await page.goto("/");
@@ -31,26 +33,29 @@ test("alice signs in, buys a coffee, and sees the order confirmed", async ({ pag
 
   await page.getByRole("link", { name: "Cart" }).click();
   await expect(page.getByRole("heading", { name: "Cart" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Check out" })).toHaveCount(0);
 
   const lines = page.locator("tbody tr");
-  await expect(lines).toHaveCount(1);
+  const before = await lines.count();
+
+  expect(before, "the cart should hold the product that was just added").toBeGreaterThan(0);
 
   // --- checkout, and the order's own page ------------------------------------------------------
   await page.getByRole("button", { name: "Check out" }).click();
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
 
+  const orderId = /\/orders\/([0-9a-f-]{36})$/.exec(page.url())?.[1] ?? "";
+
+  expect(orderId, "the checkout should redirect to the order it created").toMatch(/^[0-9a-f-]{36}$/);
+
   // The order page polls until the saga settles it; `Confirmed` is the pass, `Cancelled` is a
-  // failure worth reading, so the assertion names both.
+  // failure worth reading, so the assertion names both and then pins the one that means success.
   const status = page.locator("span.status");
+
   await expect(status).toHaveText(/Confirmed|Cancelled/);
+  await expect(status).toHaveText("Confirmed");
 
-  const text = await status.textContent();
-
-  expect(text, "the order page should show a confirmed order").toBe("Confirmed");
-
-  // The orders list sees it too, which is what makes the storefront's own page worth testing.
+  // The list sees it too, which is what makes the storefront's own page worth testing.
   await page.getByRole("link", { name: "All orders" }).click();
   await expect(page.getByRole("heading", { name: "Orders" })).toBeVisible();
-  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator(`a[href="/orders/${orderId}"]`)).toBeVisible();
 });

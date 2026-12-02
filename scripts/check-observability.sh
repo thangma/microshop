@@ -181,17 +181,20 @@ printf 'logs carry the trace id\n'
 # it. Without a match there is nothing to ask for, and `trace_id=""` would answer with every line.
 trace_id=$(printf '%s\n' "$trace_report" | sed -n 's/^ *match=//p' | head -1)
 
-if [[ -z "$trace_id" ]]; then
-    bad "no checkout trace id from Tempo, so Loki cannot be asked for its lines"
-else
+# Loki holds the shop-core lines of one trace. A function because the caller asks it more than once.
+loki_has_lines() {
+    local id=$1 now_ns start_ns answer
+
     now_ns=$(date +%s%N)
     start_ns=$((now_ns - 3600 * 1000000000))
-    log_answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
-        --data-urlencode "query={service_name=\"shop-core\"} | trace_id=\"$trace_id\"" \
+    answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
+        --data-urlencode "query={service_name=\"shop-core\"} | trace_id=\"$id\"" \
         --data-urlencode 'limit=5' \
         --data-urlencode "start=$start_ns" \
-        --data-urlencode "end=$now_ns" 2>/dev/null) || log_answer=""
-    if printf '%s' "$log_answer" | python3 -c '
+        --data-urlencode "end=$now_ns" 2>/dev/null) || answer=""
+
+    LAST_LOG_ANSWER=$answer
+    printf '%s' "$answer" | python3 -c '
 import json, sys
 
 try:
@@ -199,13 +202,38 @@ try:
 except Exception:
     raise SystemExit(1)
 
-lines = [value for stream in streams for value in stream["values"]]
-raise SystemExit(0 if lines else 1)
-' 2>/dev/null; then
+raise SystemExit(0 if [v for s in streams for v in s["values"]] else 1)
+' 2>/dev/null
+}
+
+if [[ -z "$trace_id" ]]; then
+    bad "no checkout trace id from Tempo, so Loki cannot be asked for its lines"
+else
+    # The collector batches, so the lines of a checkout that finished a second ago can still be in its
+    # queue: this waits for them instead of failing a pipeline that is working. A minute is longer than
+    # any batch timeout here and short enough to fail the step rather than the job.
+    found=0
+    for _ in $(seq 1 30); do
+        if loki_has_lines "$trace_id"; then
+            found=1
+            break
+        fi
+        sleep 2
+    done
+
+    if [[ $found -eq 1 ]]; then
         ok "Loki holds the shop-core lines of the trace $trace_id"
     else
-        bad "Loki holds no shop-core line for the trace $trace_id"
-        printf '      %s\n' "$(printf '%s' "$log_answer" | cut -c1-300)" >&2
+        bad "Loki holds no shop-core line for the trace $trace_id after 60 s"
+        printf '      %s\n' "$(printf '%s' "${LAST_LOG_ANSWER:-}" | cut -c1-300)" >&2
+        # Whether the pipeline moves logs at all: a tag-less re-check tells "this trace's lines were
+        # never sent" apart from "Loki takes no shop-core logs today", and those need different fixes.
+        reachable=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
+            --data-urlencode 'query={service_name="shop-core"}' \
+            --data-urlencode 'limit=1' \
+            --data-urlencode "start=$(( $(date +%s%N) - 900 * 1000000000 ))" \
+            --data-urlencode "end=$(date +%s%N)" 2>/dev/null | cut -c1-200) || reachable=""
+        printf '      any shop-core line in the window: %s\n' "${reachable:-none}" >&2
     fi
 fi
 
@@ -214,4 +242,4 @@ if [[ $failures -ne 0 ]]; then
     exit 1
 fi
 
-printf 'observability pipeline ok\n'
+printf '\nobservability pipeline ok\n'
