@@ -12,7 +12,6 @@ using Npgsql;
 using Shop.BuildingBlocks.Http;
 using Shop.BuildingBlocks.Messaging;
 using Shop.Services.Recommendation.Contracts;
-using Shop.Services.Recommendation.Embeddings;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
 using Wolverine;
