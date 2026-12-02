@@ -49,7 +49,9 @@ public abstract class SearchHostFixture : IAsyncLifetime
 
     private IHost? _publisher;
 
-    private HttpClient? _management;
+    private string? _managementUrl;
+
+    private string? _managementAuthorization;
 
     public HttpClient Client { get; private set; } = null!;
 
@@ -137,21 +139,14 @@ public abstract class SearchHostFixture : IAsyncLifetime
 
         Bus = await StartPublisherAsync(settings);
 
-        _management = new HttpClient
-        {
-            BaseAddress = new Uri(
-                $"http://{_rabbitmq.Hostname}:{_rabbitmq.GetMappedPublicPort(15672)}",
-                UriKind.Absolute),
-        };
-        _management.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}")));
+        _managementUrl = FormattableString.Invariant(
+            $"http://{_rabbitmq.Hostname}:{_rabbitmq.GetMappedPublicPort(15672)}");
+        _managementAuthorization = Convert.ToBase64String(
+            Encoding.UTF8.GetBytes($"{credentials[0]}:{credentials[1]}"));
     }
 
     public async Task DisposeAsync()
     {
-        _management?.Dispose();
-
         if (_publisher is not null)
         {
             await _publisher.StopAsync();
@@ -229,16 +224,24 @@ public abstract class SearchHostFixture : IAsyncLifetime
     /// <returns>One line for the assertion message.</returns>
     internal async Task<string> DiagnoseAsync()
     {
-        if (_management is null)
+        if (_managementUrl is null || _managementAuthorization is null)
         {
             return "no broker diagnostics";
         }
+
+        using HttpClient management = new()
+        {
+            BaseAddress = new Uri(_managementUrl, UriKind.Absolute),
+        };
+        management.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Basic",
+            _managementAuthorization);
 
         StringBuilder text = new();
 
         foreach (string queue in new[] { "search", "wolverine-dead-letter-queue" })
         {
-            using HttpResponseMessage response = await _management.GetAsync($"/api/queues/%2F/{queue}");
+            using HttpResponseMessage response = await management.GetAsync($"/api/queues/%2F/{queue}");
 
             if (!response.IsSuccessStatusCode)
             {
