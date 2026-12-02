@@ -3,7 +3,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /source
 
 # Restore the project graph on its own layer, so a source change does not re-restore packages.
-COPY global.json Directory.Build.props Directory.Packages.props ./
+# `.editorconfig` carries the analyzer severities too, so the image must see it.
+COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/Shop.BuildingBlocks/Shop.BuildingBlocks.csproj src/Shop.BuildingBlocks/
 COPY src/Shop.Messages/Shop.Messages.csproj src/Shop.Messages/
 COPY src/Shop.Services.Payment/Shop.Services.Payment.csproj src/Shop.Services.Payment/
@@ -11,7 +12,7 @@ RUN dotnet restore src/Shop.Services.Payment/Shop.Services.Payment.csproj
 
 COPY src/ src/
 RUN dotnet publish src/Shop.Services.Payment/Shop.Services.Payment.csproj \
-    -c Release --no-restore -o /app --use-current-runtime=false
+    -c Release --no-restore -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app

@@ -85,7 +85,7 @@ Application settings (environment names use `__`):
 | `Embeddings__Provider` | `ollama` or `fake` | `fake` | `ollama` when profile `ai` is up |
 | `Ollama__Url`, `Ollama__EmbeddingModel` | embeddings | `http://localhost:11434`, `nomic-embed-text` | `http://ollama:11434` |
 | `Otel__Endpoint` | OTLP gRPC | `http://localhost:4317` | `http://otel-collector:4317` |
-| `Services__Core/Search/Reco/BffWeb/BffMobile` | downstream base URLs | `http://localhost:<port>` | `http://<service>:<port>` |
+| `Downstreams__Core/Search/Recommendation/BffWeb/BffMobile` | downstream base URLs (the gateway reads the two BFF ones, a BFF reads the first three) | `http://localhost:<port>` | `http://<service>:8080` |
 
 Broker: the vhost comes from `RABBITMQ_DEFAULT_VHOST` (`shop`) and the user from `RABBITMQ_DEFAULT_USER`, which the image creates on first start with full permissions on that vhost. `./scripts/check-rabbitmq.sh` (Gate B step `B5`) proves the vhost and permissions exist, that the management UI answers on `:15672`, and that `Rabbit__*` above names the same vhost and credentials — a mismatch there only shows up much later as an opaque access-refused from Wolverine.
 

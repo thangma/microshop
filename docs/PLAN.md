@@ -85,13 +85,13 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 5 - Gateway and BFFs
 
-- [ ] **P5.1 BFF Web and BFF Mobile.** Endpoints per CONTRACTS (BFF sections), typed `HttpClient` with resilience (timeout, retry, circuit breaker), token forwarding, graceful degradation when Recommendation is down.
+- [x] **P5.1 BFF Web and BFF Mobile.** Endpoints per CONTRACTS (BFF sections), typed `HttpClient` with resilience (timeout, retry, circuit breaker), token forwarding, graceful degradation when Recommendation is down.
   Verify: integration tests with stubbed downstreams, including the degradation case.
-- [ ] **P5.2 Gateway.** YARP routes `/bff/web/**` and `/bff/mobile/**`, JWT validation, rate limiting (fixed window per client), correlation header passthrough.
+- [x] **P5.2 Gateway.** YARP routes `/bff/web/**` and `/bff/mobile/**`, JWT validation, rate limiting (fixed window per client), correlation header passthrough.
   Verify: tests: 401 without token, 429 after exceeding limit, routing to the right BFF.
-- [ ] **P5.3 Containers for apps.** Dockerfiles and compose profile `apps` for gateway, core, bffs, payment.
+- [x] **P5.3 Containers for apps.** Dockerfiles and compose profile `apps` for gateway, core, bffs, payment.
   Verify: `docker compose --profile core --profile apps up -d --build --wait` is healthy.
-- [ ] **P5.4 Smoke script.** Implement `scripts/smoke.sh` per TESTING section 6 and the E2E project for S1, S2, S9.
+- [x] **P5.4 Smoke script.** Implement `scripts/smoke.sh` per TESTING section 6 and the E2E project for S1, S2, S9.
   Verify: `./scripts/smoke.sh` exits 0.
 
 **Gate 5:** `./scripts/verify.sh --phase 5` green (Gate B includes the smoke test).

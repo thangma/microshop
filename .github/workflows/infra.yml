@@ -113,6 +113,21 @@ jobs:
               print(f"::error title=gate {step['gate']} {step.get('id', '')}::{step['label']} - {detail}")
           PY
 
+      # A failing Gate B run must carry the container's own complaint: an annotation capped at a
+      # thousand characters is not enough for the logs, so every service gets its own.
+      - name: Container diagnostics
+        if: failure()
+        run: |
+          for service in core payment gateway bff-web bff-mobile; do
+            # compose hides the services of a profile that is not enabled.
+            message=$(docker compose -f deploy/docker-compose.yml --profile core --profile apps \
+              logs --no-color --tail=400 "$service" 2>/dev/null |
+              grep -iE 'error|fail|exception|refused|denied|dead-letter' |
+              tail -6 | tr '\n' '|' | cut -c1-900)
+            [[ -n "$message" ]] && echo "::error title=log $service::$message"
+          done
+          exit 0
+
       - name: Upload verification evidence
         if: always()
         uses: actions/upload-artifact@v4

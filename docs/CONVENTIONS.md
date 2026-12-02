@@ -43,7 +43,7 @@ Banned: MassTransit, MediatR, AutoMapper, FluentAssertions 8+, anything with a c
 4. `Shop.Messages` references nothing from the solution.
 5. `Shop.BuildingBlocks` references no module, service or host.
 6. Only `Shop.Core` references `Shop.Modules.*` implementation projects.
-7. No project references `Shop.Gateway` or `Shop.Bff.*`.
+7. No project under `src/` references `Shop.Gateway` or `Shop.Bff.*`. A test project may reference one, because hosting an edge project in-process is how its endpoints are tested (`tests/Shop.Bff.Tests`, QUESTIONS Q18).
 8. No assembly references a banned package (test reads `Directory.Packages.props`).
 
 Visibility: members are `internal` by default; use `public` only where a framework requires it (Wolverine handlers, endpoint types). The tests check references, not visibility.

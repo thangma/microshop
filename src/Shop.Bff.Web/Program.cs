@@ -1,12 +1,11 @@
+using Shop.Bff.Web;
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+
+WebBffApplication.Configure(builder);
 
 WebApplication app = builder.Build();
 
-app.MapGet("/health/live", () => Results.Ok(new HealthResponse("live", "Shop.Bff.Web")));
+WebBffApplication.Map(app);
 
 app.Run();
-
-internal sealed record HealthResponse(string Status, string Component);
-
-/// <summary>Exposed so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
-public partial class Program { }

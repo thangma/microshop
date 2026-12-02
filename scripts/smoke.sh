@@ -1,15 +1,260 @@
 #!/usr/bin/env bash
-# End-to-end smoke test. Placeholder until Phase 5.
+# End-to-end smoke test through the gateway (docs/TESTING.md section 6, docs/PLAN.md P5.4).
 #
-# Replaced by P5.4 with the scenario in docs/TESTING.md section 6: token for alice and
-# admin, create a product, cart, discount, checkout, poll the order to Confirmed, then
-# repeat with the payment mock in `fail` mode and expect Cancelled.
+#   ./scripts/smoke.sh                        # against the compose stack on localhost
+#   GATEWAY_URL=http://gateway:8080 ./scripts/smoke.sh
 #
-# Until then this exits 0 on purpose so Gate B stays meaningful for the infra phases, and
-# says so loudly in the gate log.
+# Get a token for alice and admin, create a product as admin, then as alice: list products,
+# add the product to the cart, apply WELCOME10, check out with an Idempotency-Key and poll the
+# order to Confirmed. Then the same with the payment mock in `fail` mode, expecting Cancelled
+# and a restored stock. Every call except the mock switch goes through the gateway; the mock is
+# the Payment service's own dev-only control surface (docs/CONTRACTS.md section 2).
+#
+# Prints one PASS/FAIL line per step and exits non-zero on the first failure. The mock mode is
+# restored in a trap, so a failure in the middle does not leave the stack in `fail` mode.
 
 set -euo pipefail
 
-printf 'smoke.sh: not implemented before Phase 5 (docs/PLAN.md P5.4)\n'
-printf 'covered so far by the unit, integration and architecture tests in Gate A\n'
-exit 0
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+GATEWAY_URL="${GATEWAY_URL:-http://localhost:8080}"
+PAYMENT_URL="${PAYMENT_URL:-http://localhost:5103}"
+POLL_SECONDS="${POLL_SECONDS:-90}"
+POLL_INTERVAL="${POLL_INTERVAL:-1}"
+
+step=0
+
+# rabbit_summary: one line per queue, ready / unacknowledged / consumers. A checkout that stays
+# Pending is almost always a message nobody consumes, and the queue depths say which one.
+rabbit_summary() {
+    local env_file="$ROOT/deploy/.env" user pass
+    [[ -f "$env_file" ]] || return 0
+    user=$(sed -n 's/^RABBITMQ_DEFAULT_USER=//p' "$env_file" | tail -1)
+    pass=$(sed -n 's/^RABBITMQ_DEFAULT_PASS=//p' "$env_file" | tail -1)
+    [[ -n "$user" && -n "$pass" ]] || return 0
+    curl -fsS -m 5 -u "$user:$pass" 'http://localhost:15672/api/queues/%2Fshop' 2>/dev/null |
+        python3 -c 'import json, sys
+for q in json.load(sys.stdin):
+    print("queue %s ready=%d unacked=%d consumers=%d" % (
+        q["name"], q["messages_ready"], q["messages_unacknowledged"], q["consumers"]))' 2>/dev/null ||
+        printf 'rabbit: the management API did not answer\n'
+}
+
+# dump_logs: when smoke runs inside Gate B the containers are on this machine, and their last
+# complaints are the only evidence a reviewer gets. Written to stdout on purpose: Gate B captures
+# stdout into .verify/b8.log.
+dump_logs() {
+    rabbit_summary
+    command -v docker >/dev/null 2>&1 || return 0
+    [[ -f "$ROOT/deploy/docker-compose.yml" ]] || return 0
+    local env_file=()
+    [[ -f "$ROOT/deploy/.env" ]] && env_file=(--env-file "$ROOT/deploy/.env")
+    # compose hides a service that is not in an enabled profile, and `logs` is no exception.
+    local -a compose=(docker compose "${env_file[@]}" -f "$ROOT/deploy/docker-compose.yml"
+        --profile core --profile apps --profile search --profile ai)
+    local service
+    for service in payment core; do
+        "${compose[@]}" logs --no-color --tail=25 "$service" 2>&1 | tail -3
+    done
+}
+
+fail() {
+    # The reason goes first and the evidence after it: Gate B publishes the tail of this log as one
+    # annotation and GitHub truncates it at the end, so the answer must not be the part that is cut.
+    printf 'FAIL  %s\n' "$1" >&2
+    dump_logs
+    exit 1
+}
+
+pass() {
+    step=$((step + 1))
+    printf 'PASS  %d. %s\n' "$step" "$1"
+}
+
+# json <body>: prints the value at the jq path of $1, using jq when present and python3 otherwise.
+json() { # json <jq-path> ; body on stdin
+    local path=$1
+    if command -v jq >/dev/null 2>&1; then
+        jq -r "($path) // empty"
+    else
+        python3 -c '
+import json, sys
+path = [part for part in sys.argv[1].strip(".").split(".") if part]
+value = json.load(sys.stdin)
+for part in path:
+    value = value[int(part)] if isinstance(value, list) else value[part]
+print("" if value is None else value)
+' "$path"
+    fi
+}
+
+# api <token-or-empty> <method> <url> [body] [extra curl args...]: prints "status<TAB>body".
+api() {
+    local token=$1 method=$2 url=$3 body=""
+    if (( $# >= 4 )); then
+        body=$4
+        shift 4
+    else
+        shift 3
+    fi
+    local -a args=(-sS -m 30 -o /tmp/smoke-body -w '%{http_code}' -X "$method")
+    [[ -n "$token" ]] && args+=(-H "Authorization: Bearer $token")
+    [[ -n "$body" ]] && args+=(-H 'Content-Type: application/json' -d "$body")
+    local status
+    status=$(curl "${args[@]}" "$@" "$url" 2>/dev/null) || status=000
+    printf '%s\t%s' "$status" "$(cat /tmp/smoke-body)"
+}
+
+# json_length <path>: the number of elements at the array path, with jq or python3.
+json_length() {
+    if command -v jq >/dev/null 2>&1; then
+        jq -r "($1) | length"
+    else
+        python3 -c '
+import json, sys
+value = json.load(sys.stdin)
+for part in [part for part in sys.argv[1].strip(".").split(".") if part]:
+    value = value[int(part)] if isinstance(value, list) else value[part]
+print(len(value))
+' "$1"
+    fi
+}
+
+status_of() { printf '%s' "${1%%$'\t'*}"; }
+body_of() { printf '%s' "${1#*$'\t'}"; }
+
+expect_status() { # expect_status <answer> <status> <what>
+    [[ $(status_of "$1") == "$2" ]] || fail "$3: expected HTTP $2, got $(status_of "$1") - $(body_of "$1")"
+}
+
+# poll_order <token> <orderId> <expected status> <what>: polls until the order has the status and
+# leaves the answer in POLLED_ORDER. It never runs in a command substitution: a `fail` inside `$( )`
+# would swallow the container logs dump_logs prints for the gate log.
+POLLED_ORDER=""
+poll_order() {
+    local token=$1 order_id=$2 expected=$3 what=$4
+    local deadline=$((SECONDS + POLL_SECONDS)) answer status current
+    while ((SECONDS < deadline)); do
+        answer=$(api "$token" GET "$GATEWAY_URL/bff/web/orders/$order_id")
+        status=$(status_of "$answer")
+        if [[ $status == 200 ]]; then
+            current=$(body_of "$answer" | json '.status')
+            if [[ $current == "$expected" ]]; then
+                POLLED_ORDER=$(body_of "$answer")
+                return 0
+            fi
+        elif [[ $status != 404 ]]; then
+            fail "$what: GET /bff/web/orders/$order_id answered $status - $(body_of "$answer")"
+        fi
+        sleep "$POLL_INTERVAL"
+    done
+    fail "$what: the order was not $expected within $POLL_SECONDS s (last: $answer)"
+}
+
+on_stderr() {
+    if [[ -n "${payment_available:-}" ]]; then
+        curl -fsS -m 10 -o /dev/null -X PUT "$PAYMENT_URL/api/v1/payment/mock/behavior" \
+            -H "Authorization: Bearer ${ADMIN_TOKEN:-}" -H 'Content-Type: application/json' \
+            -d '{"mode":"success"}' || printf 'warning: the payment mock was left in a non-default mode\n' >&2
+    fi
+}
+trap on_stderr EXIT
+
+# 1. tokens --------------------------------------------------------------------------------
+ALICE_TOKEN=$("$ROOT/scripts/get-token.sh" alice) || fail 'alice got no token from Keycloak'
+ADMIN_TOKEN=$("$ROOT/scripts/get-token.sh" admin) || fail 'admin got no token from Keycloak'
+pass 'tokens for alice and admin'
+
+# 2. admin creates a product, through the gateway ------------------------------------------
+available=$(api "$ADMIN_TOKEN" GET "$PAYMENT_URL/api/v1/payment/mock/behavior")
+payment_available=1
+[[ $(status_of "$available") == 200 ]] || fail "the payment mock did not answer: $(status_of "$available")"
+
+sku="SMOKE-$(date +%s)-$RANDOM"
+created=$(api "$ADMIN_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
+    "{\"sku\":\"$sku\",\"name\":\"Smoke coffee $sku\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":125000,\"currency\":\"VND\",\"onHand\":25}")
+expect_status "$created" 201 'admin creates a product'
+product_id=$(body_of "$created" | json '.id')
+[[ -n $product_id ]] || fail "the created product has no id: $(body_of "$created")"
+pass "admin created product $sku ($product_id) through the gateway"
+
+# 3. alice lists products, fills the cart, applies WELCOME10, checks out ---------------------
+listed=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products?page=1&pageSize=50")
+expect_status "$listed" 200 'alice lists products'
+pass 'alice lists the catalogue through the gateway'
+
+added=$(api "$ALICE_TOKEN" PUT "$GATEWAY_URL/bff/web/cart/items/$product_id" '{"quantity":2}')
+expect_status "$added" 200 'alice adds the product to the cart'
+pass 'alice added 2 to the cart'
+
+discounted=$(api "$ALICE_TOKEN" POST "$GATEWAY_URL/bff/web/cart/discount" '{"code":"WELCOME10"}')
+expect_status "$discounted" 200 'alice applies WELCOME10'
+pass 'alice applied WELCOME10'
+
+idempotency_key="smoke-$(uuidgen 2>/dev/null || echo "$sku")"
+checked_out=$(api "$ALICE_TOKEN" POST "$GATEWAY_URL/bff/web/cart/checkout" '' -H "Idempotency-Key: $idempotency_key")
+expect_status "$checked_out" 202 'alice checks out'
+order_id=$(body_of "$checked_out" | json '.orderId')
+[[ -n $order_id ]] || fail "checkout answered without an orderId: $(body_of "$checked_out")"
+pass "alice checked out ($order_id, Idempotency-Key $idempotency_key)"
+
+poll_order "$ALICE_TOKEN" "$order_id" Confirmed 'happy path'
+order=$POLLED_ORDER
+[[ $(printf '%s' "$order" | json '.cancelReason') == '' ]] || fail "a confirmed order carries a cancel reason: $order"
+pass 'the order reached Confirmed'
+
+cart=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/cart")
+expect_status "$cart" 200 'alice reads the cart after checkout'
+items=$(body_of "$cart" | json_length '.items')
+[[ $items == 0 ]] || fail "the cart is not empty after a confirmed order: $(body_of "$cart")"
+pass 'the cart is empty after the order was confirmed'
+
+product=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products/$product_id")
+expect_status "$product" 200 'alice reads the product back'
+on_hand=$(body_of "$product" | json '.product.onHand')
+[[ $on_hand == 23 ]] || fail "the stock did not decrease by 2: onHand is $on_hand, expected 23"
+pass 'the stock decreased by the ordered quantity'
+
+# 4. the same with the payment mock failing -------------------------------------------------
+switched=$(api "$ADMIN_TOKEN" PUT "$PAYMENT_URL/api/v1/payment/mock/behavior" '{"mode":"fail"}')
+expect_status "$switched" 200 'admin switches the payment mock to fail'
+pass 'the payment mock is in fail mode'
+
+sku_fail="SMOKE-FAIL-$(date +%s)-$RANDOM"
+created_fail=$(api "$ADMIN_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
+    "{\"sku\":\"$sku_fail\",\"name\":\"Smoke failure $sku_fail\",\"description\":\"Created by scripts/smoke.sh\",\"category\":\"Coffee\",\"price\":99000,\"currency\":\"VND\",\"onHand\":10}")
+expect_status "$created_fail" 201 'admin creates a second product'
+product_fail=$(body_of "$created_fail" | json '.id')
+
+added_fail=$(api "$ALICE_TOKEN" PUT "$GATEWAY_URL/bff/web/cart/items/$product_fail" '{"quantity":3}')
+expect_status "$added_fail" 200 'alice adds the failing product to the cart'
+
+checked_out_fail=$(api "$ALICE_TOKEN" POST "$GATEWAY_URL/bff/web/cart/checkout" '' -H "Idempotency-Key: smoke-fail-$sku_fail")
+expect_status "$checked_out_fail" 202 'alice checks out with the mock failing'
+order_fail=$(body_of "$checked_out_fail" | json '.orderId')
+pass "alice checked out ($order_fail) with the payment mock failing"
+
+poll_order "$ALICE_TOKEN" "$order_fail" Cancelled 'payment failure'
+cancelled=$POLLED_ORDER
+reason=$(printf '%s' "$cancelled" | json '.cancelReason')
+[[ $reason == PaymentFailed ]] || fail "the order was cancelled with reason '$reason', expected PaymentFailed"
+pass 'the order reached Cancelled with PaymentFailed'
+
+product_fail_after=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products/$product_fail")
+expect_status "$product_fail_after" 200 'alice reads the failing product back'
+on_hand_fail=$(body_of "$product_fail_after" | json '.product.onHand')
+[[ $on_hand_fail == 10 ]] || fail "the stock was not restored: onHand is $on_hand_fail, expected 10"
+pass 'the stock went back to its previous value'
+
+cart_reopened=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/cart")
+expect_status "$cart_reopened" 200 'alice reads the cart after a cancellation'
+items_reopened=$(body_of "$cart_reopened" | json_length '.items')
+[[ $items_reopened == 1 ]] || fail "the cart was not reopened after the cancellation: $(body_of "$cart_reopened")"
+pass 'the cart was reopened with the item back'
+
+# 5. restore the mock ----------------------------------------------------------------------
+restored=$(api "$ADMIN_TOKEN" PUT "$PAYMENT_URL/api/v1/payment/mock/behavior" '{"mode":"success"}')
+expect_status "$restored" 200 'admin restores the payment mock'
+payment_available=""
+pass 'the payment mock is back in success mode'
+
+printf '\nsmoke: %d checks passed\n' "$step"

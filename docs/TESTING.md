@@ -101,6 +101,11 @@ Use short polling with a timeout (for example 20 s, 250 ms interval), never fixe
 4. Switch payment mock to `fail`, repeat, expect `Cancelled`; switch back to `success`.
 5. Print each step with PASS/FAIL, exit non-zero on first failure, restore mock mode in a trap.
 
+`tests/Shop.E2E` holds the same three scenarios as xUnit facts (S1, S2, S9) for a reader who would rather
+debug them in an IDE: `dotnet test tests/Shop.E2E` against the same running stack (`SHOP_E2E_GATEWAY`,
+`SHOP_E2E_PAYMENT`, `SHOP_E2E_KEYCLOAK` override the `localhost` defaults). They carry
+`Category=E2E`, so Gate A skips them and nothing pretends they ran when the stack is not up.
+
 ## 7. Evidence
 
 For each completed task the progress line in `docs/PROGRESS.md` must include the verify command and its result (pass, or the number of tests passed). For phase gates, attach the content of `verify-status.json`.
