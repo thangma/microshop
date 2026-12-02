@@ -126,6 +126,139 @@ services:
       start_period: 20s
     mem_limit: 256m
 
+  core:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: src/Shop.Core/Dockerfile
+    profiles: ["apps"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # One connection per module and role (docs/INFRA.md section 4: a module reaches its own schema
+      # and `wolverine_core`, nothing else); the outbox lives in `wolverine_core` as core_app.
+      ConnectionStrings__Catalog: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=catalog_app;Password=${CATALOG_DB_PASSWORD:?set CATALOG_DB_PASSWORD in deploy/.env}
+      ConnectionStrings__Cart: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=cart_app;Password=${CART_DB_PASSWORD:?set CART_DB_PASSWORD in deploy/.env}
+      ConnectionStrings__Ordering: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=ordering_app;Password=${ORDERING_DB_PASSWORD:?set ORDERING_DB_PASSWORD in deploy/.env}
+      ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=${POSTGRES_DB:-shop};Username=core_app;Password=${CORE_DB_PASSWORD:?set CORE_DB_PASSWORD in deploy/.env}
+      Messaging__Schema: wolverine_core
+      Messaging__Exchange: shop.events
+      Rabbit__Host: rabbitmq
+      Rabbit__Port: "5672"
+      Rabbit__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-shop}
+      Rabbit__User: ${RABBITMQ_DEFAULT_USER:?set RABBITMQ_DEFAULT_USER in deploy/.env}
+      Rabbit__Password: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS in deploy/.env}
+      Redis__ConnectionString: redis:6379
+      Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
+      Auth__ValidIssuer: ${KC_HOSTNAME:-http://localhost:8180}/realms/shop
+      Auth__Audience: shop-api
+      Otel__Endpoint: http://otel-collector:4317
+      Otel__Enabled: "true"
+    ports:
+      - "5100:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 512m
+
+  bff-web:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: src/Shop.Bff.Web/Dockerfile
+    profiles: ["apps"]
+    depends_on:
+      core:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # The two services of Phase 6 are named here from the start: a base address is not a connection.
+      Downstreams__Core: http://core:8080
+      Downstreams__Search: http://search:8080
+      Downstreams__Recommendation: http://reco:8080
+      Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
+      Auth__ValidIssuer: ${KC_HOSTNAME:-http://localhost:8180}/realms/shop
+      Auth__Audience: shop-api
+      Otel__Endpoint: http://otel-collector:4317
+      Otel__Enabled: "true"
+    ports:
+      - "5101:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 256m
+
+  bff-mobile:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: src/Shop.Bff.Mobile/Dockerfile
+    profiles: ["apps"]
+    depends_on:
+      core:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Downstreams__Core: http://core:8080
+      Downstreams__Search: http://search:8080
+      Downstreams__Recommendation: http://reco:8080
+      Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
+      Auth__ValidIssuer: ${KC_HOSTNAME:-http://localhost:8180}/realms/shop
+      Auth__Audience: shop-api
+      Otel__Endpoint: http://otel-collector:4317
+      Otel__Enabled: "true"
+    ports:
+      - "5102:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 256m
+
+  gateway:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: src/Shop.Gateway/Dockerfile
+    profiles: ["apps"]
+    depends_on:
+      bff-web:
+        condition: service_healthy
+      bff-mobile:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Downstreams__BffWeb: http://bff-web:8080
+      Downstreams__BffMobile: http://bff-mobile:8080
+      Gateway__PermitLimit: "60"
+      Gateway__WindowSeconds: "60"
+      Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
+      Auth__ValidIssuer: ${KC_HOSTNAME:-http://localhost:8180}/realms/shop
+      Auth__Audience: shop-api
+      Otel__Endpoint: http://otel-collector:4317
+      Otel__Enabled: "true"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 256m
+
   keycloak:
     <<: *defaults
     image: quay.io/keycloak/keycloak:26.8.2
