@@ -52,6 +52,15 @@ public static class MessagingExtensions
         services.AddWolverine(options =>
         {
             options.UseRabbitMq(new Uri(messaging.BuildAmqpUri()))
+                // The exchange belongs to the topology, not to the first publisher: a consumer-only host
+                // (Search, Recommendation) that starts before Core would otherwise declare it as a
+                // fanout while binding its queue, and the next publisher fails with PRECONDITION_FAILED
+                // (docs/PROGRESS.md P6.1).
+                .DeclareExchange(MessagingOptions.DefaultExchange, exchange =>
+                {
+                    exchange.ExchangeType = ExchangeType.Topic;
+                    exchange.IsDurable = true;
+                })
                 .AutoProvision();
 
             options.PersistMessagesWithPostgresql(messaging.ConnectionString, messaging.Schema);
