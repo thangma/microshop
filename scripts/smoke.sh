@@ -36,7 +36,7 @@ pass() {
 json() { # json <jq-path> ; body on stdin
     local path=$1
     if command -v jq >/dev/null 2>&1; then
-        jq -r "$path"
+        jq -r "($path) // empty"
     else
         python3 -c '
 import json, sys
@@ -51,13 +51,18 @@ print("" if value is None else value)
 
 # api <token-or-empty> <method> <url> [body] [extra curl args...]: prints "status<TAB>body".
 api() {
-    local token=$1 method=$2 url=$3 body=${4:-}
-    shift 4 || true
-    local -a args=(-sS -m 30 -o /tmp/smoke-body -w '%{http_code}' -X "$method" "$url")
+    local token=$1 method=$2 url=$3 body=""
+    if (( $# >= 4 )); then
+        body=$4
+        shift 4
+    else
+        shift 3
+    fi
+    local -a args=(-sS -m 30 -o /tmp/smoke-body -w '%{http_code}' -X "$method")
     [[ -n "$token" ]] && args+=(-H "Authorization: Bearer $token")
     [[ -n "$body" ]] && args+=(-H 'Content-Type: application/json' -d "$body")
     local status
-    status=$(curl "${args[@]}" "$@" 2>/dev/null) || status=000
+    status=$(curl "${args[@]}" "$@" "$url" 2>/dev/null) || status=000
     printf '%s\t%s' "$status" "$(cat /tmp/smoke-body)"
 }
 
@@ -164,7 +169,7 @@ pass 'the cart is empty after the order was confirmed'
 
 product=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products/$product_id")
 expect_status "$product" 200 'alice reads the product back'
-on_hand=$(body_of "$product" | json '.onHand')
+on_hand=$(body_of "$product" | json '.product.onHand')
 [[ $on_hand == 23 ]] || fail "the stock did not decrease by 2: onHand is $on_hand, expected 23"
 pass 'the stock decreased by the ordered quantity'
 
@@ -194,7 +199,7 @@ pass 'the order reached Cancelled with PaymentFailed'
 
 product_fail_after=$(api "$ALICE_TOKEN" GET "$GATEWAY_URL/bff/web/products/$product_fail")
 expect_status "$product_fail_after" 200 'alice reads the failing product back'
-on_hand_fail=$(body_of "$product_fail_after" | json '.onHand')
+on_hand_fail=$(body_of "$product_fail_after" | json '.product.onHand')
 [[ $on_hand_fail == 10 ]] || fail "the stock was not restored: onHand is $on_hand_fail, expected 10"
 pass 'the stock went back to its previous value'
 
