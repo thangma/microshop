@@ -21,6 +21,29 @@ public sealed class DownstreamsOptions
 
     /// <summary>Base address of the Recommendation service.</summary>
     public string Recommendation { get; set; } = string.Empty;
+
+    /// <summary>Base address of the BFF Web; only the gateway needs it.</summary>
+    public string BffWeb { get; set; } = string.Empty;
+
+    /// <summary>Base address of the BFF Mobile; only the gateway needs it.</summary>
+    public string BffMobile { get; set; } = string.Empty;
+
+    /// <summary>The three addresses a BFF calls, in the order a failure names them.</summary>
+    /// <returns>The settings that must be set for a BFF.</returns>
+    public IReadOnlyList<(string Key, string Value)> BffTargets =>
+    [
+        (nameof(Core), Core),
+        (nameof(Search), Search),
+        (nameof(Recommendation), Recommendation),
+    ];
+
+    /// <summary>The two addresses the gateway routes to.</summary>
+    /// <returns>The settings that must be set for the gateway.</returns>
+    public IReadOnlyList<(string Key, string Value)> GatewayTargets =>
+    [
+        (nameof(BffWeb), BffWeb),
+        (nameof(BffMobile), BffMobile),
+    ];
 }
 
 /// <summary>Rejects a downstream address that is not an absolute http(s) URL.</summary>
@@ -33,18 +56,16 @@ public sealed class DownstreamsOptionsValidator : IValidateOptions<DownstreamsOp
 
         List<string> failures = [];
 
-        foreach ((string key, string value) in new[]
-                 {
-                     (nameof(options.Core), options.Core),
-                     (nameof(options.Search), options.Search),
-                     (nameof(options.Recommendation), options.Recommendation),
-                 })
+        foreach ((string key, string value) in options.BffTargets.Concat(options.GatewayTargets))
         {
             if (string.IsNullOrWhiteSpace(value))
             {
-                failures.Add($"{DownstreamsOptions.SectionName}:{key} is required.");
+                // Each host requires its own subset (AddShopDownstreams / AddShopGateway), so an
+                // address that is absent here is simply not this host's business.
+                continue;
             }
-            else if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
+
+            if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
                 || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             {
                 failures.Add($"{DownstreamsOptions.SectionName}:{key} must be an absolute http(s) URL, got '{value}'.");
@@ -169,6 +190,15 @@ public static class DownstreamExtensions
 
         DownstreamsOptions downstreams = configuration.GetSection(DownstreamsOptions.SectionName)
             .Get<DownstreamsOptions>() ?? new DownstreamsOptions();
+
+        foreach ((string key, string value) in downstreams.BffTargets)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                throw new InvalidOperationException(
+                    $"Downstreams:{key} is required: a BFF calls Core, Search and Recommendation (docs/INFRA.md section 3).");
+            }
+        }
 
         Register(services, Core, downstreams.Core);
         Register(services, Search, downstreams.Search);

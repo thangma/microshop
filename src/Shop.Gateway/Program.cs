@@ -1,12 +1,25 @@
+using Shop.BuildingBlocks.Auth;
+using Shop.BuildingBlocks.Health;
+using Shop.BuildingBlocks.Http;
+using Shop.BuildingBlocks.Telemetry;
+using Shop.Gateway;
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+
+builder.Services
+    .AddShopTelemetry(builder.Configuration, "gateway")
+    .AddShopAuth(builder.Configuration)
+    .AddShopProblemDetails()
+    .AddShopHealth()
+    .AddShopGateway(builder.Configuration);
 
 WebApplication app = builder.Build();
 
-app.MapGet("/health/live", () => Results.Ok(new HealthResponse("live", "Shop.Gateway")));
+app.UseShopProblemDetails();
+app.MapShopHealth();
+app.UseShopGateway();
 
 app.Run();
 
-internal sealed record HealthResponse(string Status, string Component);
-
 /// <summary>Exposed so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
-public partial class Program { }
+public partial class Program;

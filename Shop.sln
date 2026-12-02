@@ -45,6 +45,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Shop.Services.Payment.Tests
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Shop.BuildingBlocks.Tests", "tests\Shop.BuildingBlocks.Tests\Shop.BuildingBlocks.Tests.csproj", "{9AF27062-C335-44A5-BF81-D06B6A151A96}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Shop.Gateway.Tests", "tests\Shop.Gateway.Tests\Shop.Gateway.Tests.csproj", "{FD4FF077-C1B3-4493-9529-64A82D42C0EF}"
+EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Shop.Bff.Tests", "tests\Shop.Bff.Tests\Shop.Bff.Tests.csproj", "{85388659-F0F4-4AF3-9BF1-ED2E73447671}"
 EndProject
 Global
@@ -141,6 +143,10 @@ Global
 		{43B32B28-DA69-49FA-8A96-A49782DD0919}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{43B32B28-DA69-49FA-8A96-A49782DD0919}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{43B32B28-DA69-49FA-8A96-A49782DD0919}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FD4FF077-C1B3-4493-9529-64A82D42C0EF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FD4FF077-C1B3-4493-9529-64A82D42C0EF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FD4FF077-C1B3-4493-9529-64A82D42C0EF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FD4FF077-C1B3-4493-9529-64A82D42C0EF}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
