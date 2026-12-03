@@ -1,0 +1,33 @@
+# The always-on half of the stack: the datastores, Keycloak, the eight application pods and the seed
+# job. The observability stack, OpenSearch and the model are components, because a cluster that can
+# carry them is a different cluster (docs/KUBERNETES.md).
+#
+# Two things are not in here because they are not manifests: `shop-secrets` (credentials from
+# deploy/.env) and the ConfigMaps that wrap files which already exist under deploy/. Both are created
+# by scripts/k8s-*.sh, so this directory stays the single description of the workloads.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: shop
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: shop
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - config.yaml
+  - postgres.yaml
+  - redis.yaml
+  - rabbitmq.yaml
+  - keycloak.yaml
+  - core.yaml
+  - payment.yaml
+  - search.yaml
+  - reco.yaml
+  - bff-web.yaml
+  - bff-mobile.yaml
+  - gateway.yaml
+  - storefront.yaml
+  - seed-job.yaml

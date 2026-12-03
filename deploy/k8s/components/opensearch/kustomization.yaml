@@ -1,0 +1,6 @@
+# OpenSearch, as a component: the overlay that includes it flips `Search__Backend` to `opensearch`.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - opensearch.yaml

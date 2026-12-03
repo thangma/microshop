@@ -1,0 +1,81 @@
+# The edge: YARP routes for /bff/web/** and /bff/mobile/**, the JWT policy and the rate limit
+# (docs/CONTRACTS.md section 3). The port-forward in scripts/k8s-verify.sh points the smoke test here,
+# so every call it makes takes the same path it takes in compose.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app.kubernetes.io/name: gateway
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gateway
+        app.kubernetes.io/part-of: shop
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: shop/gateway:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: shop-config
+          env:
+            - name: Downstreams__BffWeb
+              value: http://bff-web:8080
+            - name: Downstreams__BffMobile
+              value: http://bff-mobile:8080
+            # The storefront polls an order while a checkout settles (docs/TESTING.md section 5), so
+            # the dev stack is generous. The code default of 60 per minute is what the gateway tests
+            # pin down; this is the same override the compose file carries.
+            - name: Gateway__PermitLimit
+              value: "600"
+            - name: Gateway__WindowSeconds
+              value: "60"
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 100m
+              memory: 96Mi
+            limits:
+              memory: 256Mi

@@ -1,0 +1,84 @@
+# The payment mock (docs/CONTRACTS.md section 2): own schema `payment`, own outbox in
+# `wolverine_payment`, migrations on start-up. Its dev-only control surface is reachable through the
+# Service, which the smoke test's port-forward uses to switch the mock to `fail`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  labels:
+    app.kubernetes.io/name: payment
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app.kubernetes.io/name: payment
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  labels:
+    app.kubernetes.io/name: payment
+    app.kubernetes.io/part-of: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payment
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payment
+        app.kubernetes.io/part-of: shop
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: payment
+          image: shop/payment:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: shop-config
+            - secretRef:
+                name: shop-secrets
+          env:
+            - name: ConnectionStrings__Payment
+              value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=payment_app;Password=$(PAYMENT_DB_PASSWORD)
+            - name: ConnectionStrings__Messaging
+              value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=payment_app;Password=$(PAYMENT_DB_PASSWORD)
+            - name: Messaging__Schema
+              value: wolverine_payment
+            - name: Rabbit__VirtualHost
+              value: $(RABBITMQ_DEFAULT_VHOST)
+            - name: Rabbit__User
+              value: $(RABBITMQ_DEFAULT_USER)
+            - name: Rabbit__Password
+              value: $(RABBITMQ_DEFAULT_PASS)
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 384Mi

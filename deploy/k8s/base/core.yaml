@@ -1,0 +1,103 @@
+# The modular monolith: Catalog, Cart and Ordering in one host, one connection per module role
+# (docs/INFRA.md section 4). `migrate` runs as an init container, so a pod is never ready against a
+# schema that has not been migrated - the same guarantee `depends_on: service_healthy` gives compose,
+# without a separate ordering step to forget.
+apiVersion: v1
+kind: Service
+metadata:
+  name: core
+  labels:
+    app.kubernetes.io/name: core
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app.kubernetes.io/name: core
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core
+  labels:
+    app.kubernetes.io/name: core
+    app.kubernetes.io/part-of: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: core
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: core
+        app.kubernetes.io/part-of: shop
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: shop/core:dev
+          imagePullPolicy: IfNotPresent
+          args: ["migrate"]
+          envFrom: &envFrom
+            - configMapRef:
+                name: shop-config
+            - secretRef:
+                name: shop-secrets
+          env: &env
+            - name: ConnectionStrings__Catalog
+              value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=catalog_app;Password=$(CATALOG_DB_PASSWORD)
+            - name: ConnectionStrings__Cart
+              value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=cart_app;Password=$(CART_DB_PASSWORD)
+            - name: ConnectionStrings__Ordering
+              value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=ordering_app;Password=$(ORDERING_DB_PASSWORD)
+            - name: ConnectionStrings__Messaging
+              value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=core_app;Password=$(CORE_DB_PASSWORD)
+            - name: Messaging__Schema
+              value: wolverine_core
+            - name: Rabbit__VirtualHost
+              value: $(RABBITMQ_DEFAULT_VHOST)
+            - name: Rabbit__User
+              value: $(RABBITMQ_DEFAULT_USER)
+            - name: Rabbit__Password
+              value: $(RABBITMQ_DEFAULT_PASS)
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+      containers:
+        - name: core
+          image: shop/core:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom: *envFrom
+          env: *env
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 512Mi

@@ -1,0 +1,7 @@
+# The model, as a component: an overlay that includes it flips `Embeddings__Provider` to `ollama` with
+# a patch of its own (see overlays/full).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - ollama.yaml

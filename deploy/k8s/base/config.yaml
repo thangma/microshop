@@ -1,0 +1,30 @@
+# What every .NET host on the cluster shares: the in-cluster DNS names the compose file spells out,
+# and the issuer the browser sees. Nothing here is a secret; credentials come from `shop-secrets`
+# (scripts/k8s-secrets.sh) and are expanded into the connection strings of each Deployment.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-config
+  labels:
+    app.kubernetes.io/part-of: shop
+data:
+  ASPNETCORE_ENVIRONMENT: Production
+  # The public issuer, exactly as the realm's tokens carry it. A port-forward to Keycloak puts it on
+  # localhost:8180; an overlay that publishes Keycloak elsewhere overrides this one value.
+  KC_HOSTNAME: http://localhost:8180
+  Auth__MetadataAddress: http://keycloak:8080/realms/shop/.well-known/openid-configuration
+  Auth__ValidIssuer: http://localhost:8180/realms/shop
+  Auth__Audience: shop-api
+  Messaging__Exchange: shop.events
+  Rabbit__Host: rabbitmq
+  Rabbit__Port: "5672"
+  Redis__ConnectionString: redis:6379
+  Otel__Endpoint: http://otel-collector:4317
+  Otel__Enabled: "true"
+  # The minimal-mode defaults of docs/INFRA.md section 8: no OpenSearch, no model. The components add
+  # the other two halves and the overlays that use them flip these.
+  Search__Backend: postgres
+  Embeddings__Provider: fake
+  Ollama__Url: http://ollama:11434
+  Ollama__EmbeddingModel: nomic-embed-text
+  Embeddings__Dimensions: "768"

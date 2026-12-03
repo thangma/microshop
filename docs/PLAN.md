@@ -145,3 +145,27 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
   Verify: the run above, with `verify-status.json` verdict `pass`.
 
 **Gate 9 (final):** clean-room run green and all scenarios S1 to S10 pass.
+
+## Phase 10 - Kubernetes (requested after Gate 9)
+
+The compose stack is the product; this phase is the same stack behind the Kubernetes API, from the same
+images and the same configuration files, with no change under `src/`. The specification is
+`docs/KUBERNETES.md`.
+
+- [ ] **P10.1 Manifests.** `deploy/k8s`: a `base` (PostgreSQL, Redis, RabbitMQ, Keycloak, the eight
+  hosts, the seed Job), the components `obs`, `ai` and `opensearch` that stand in for compose's
+  profiles, the overlays `kind` and `full`, and the two scripts that create what is not a manifest -
+  `scripts/k8s-secrets.sh` from `deploy/.env` and `scripts/k8s-config.sh` from the files compose mounts.
+  Probes from the health endpoints, `resources.limits` from `mem_limit`, no secret in git.
+- [ ] **P10.2 A cluster and a check.** `scripts/k8s-{images,up,down,verify}.sh` and
+  `deploy/k8s/kind-config.yaml`, so `./scripts/k8s-up.sh --kind` builds, loads, applies and waits, and
+  `./scripts/k8s-verify.sh` runs the storefront check and `scripts/smoke.sh` through port-forwards.
+  `scripts/check-k8s.sh` renders every overlay, validates it with kubeconform and cross-checks the
+  references no schema can (`.github/workflows/k8s.yml`).
+- [ ] **P10.3 Documentation.** `docs/KUBERNETES.md`, a README section, `docs/INFRA.md` section 9,
+  `docs/DECISIONS.md` and `docs/QUESTIONS.md` entries.
+
+  Verify (all three): `./scripts/check-k8s.sh` green and the `kind` job of `.github/workflows/k8s.yml`
+  green, i.e. the manifests rendered, validated and running the smoke test on a real cluster.
+
+**Gate 10:** `.github/workflows/k8s.yml` green - both jobs, and the run recorded in `docs/PROGRESS.md`.

@@ -1,0 +1,44 @@
+# What the kind cluster runs, and what `.github/workflows/k8s.yml` proves: the base plus the
+# observability stack, with the images that `scripts/k8s-images.sh` builds into the kind node instead
+# of a registry. No OpenSearch and no model - Search answers from PostgreSQL and Recommendation uses
+# the fake embedder, which is what the eight gigabytes of a CI runner can carry.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+components:
+  - ../../components/obs
+
+images:
+  - name: shop/core
+    newTag: dev
+  - name: shop/payment
+    newTag: dev
+  - name: shop/search
+    newTag: dev
+  - name: shop/reco
+    newTag: dev
+  - name: shop/bff-web
+    newTag: dev
+  - name: shop/bff-mobile
+    newTag: dev
+  - name: shop/gateway
+    newTag: dev
+  - name: shop/storefront
+    newTag: dev
+
+patches:
+  # `kind-config.yaml` maps the host's 30080 into the node, so the gateway is reachable without a
+  # port-forward. The Service keeps its 8080 inside the cluster either way.
+  - target:
+      kind: Service
+      name: gateway
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30080

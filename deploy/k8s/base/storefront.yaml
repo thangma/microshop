@@ -1,0 +1,84 @@
+# The Next.js storefront (docs/INFRA.md section 2): one origin, the gateway, and Keycloak's public
+# issuer. `AUTH_URL` and the issuer stay on localhost because that is what the browser and the tokens
+# see; reaching Keycloak from inside the cluster is the BFF's job, not this pod's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: storefront
+  labels:
+    app.kubernetes.io/name: storefront
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app.kubernetes.io/name: storefront
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storefront
+  labels:
+    app.kubernetes.io/name: storefront
+    app.kubernetes.io/part-of: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: storefront
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: storefront
+        app.kubernetes.io/part-of: shop
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: storefront
+          image: shop/storefront:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: GATEWAY_URL
+              value: http://gateway:8080
+            - name: AUTH_KEYCLOAK_ISSUER
+              value: http://localhost:8180/realms/shop
+            - name: AUTH_KEYCLOAK_ID
+              value: shop-web
+            - name: AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: shop-secrets
+                  key: STOREFRONT_AUTH_SECRET
+            - name: AUTH_TRUST_HOST
+              value: "true"
+            - name: AUTH_URL
+              value: http://localhost:3000
+            - name: NODE_ENV
+              value: production
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 448Mi

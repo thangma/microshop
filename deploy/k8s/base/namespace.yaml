@@ -1,0 +1,8 @@
+# The Kubernetes side of the stack (docs/KUBERNETES.md). Everything lives in one namespace, the way
+# the compose stack lives on one network, so `kubectl delete namespace shop` is `down -v`.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+  labels:
+    app.kubernetes.io/part-of: shop
