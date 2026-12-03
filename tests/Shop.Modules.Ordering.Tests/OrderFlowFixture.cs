@@ -11,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Shop.BuildingBlocks.Auth;
 using Shop.BuildingBlocks.Http;
 using Shop.BuildingBlocks.Messaging;
@@ -59,6 +60,32 @@ public sealed class OrderFlowFixture : IAsyncLifetime
     /// <summary>The database this fixture runs on, for a diagnostic that has to look inside it.</summary>
     public string ConnectionString => _postgres!.GetConnectionString();
 
+    /// <summary>
+    /// How many envelopes Wolverine gave up on (its own dead-letter table), or <c>-1</c> when the table
+    /// is not there. A message that never arrives is either still in the outbox or was abandoned, and
+    /// the two need different fixes, so a failing assertion says which.
+    /// </summary>
+    /// <returns>The count.</returns>
+    public async Task<long> DeadLetterCountAsync()
+    {
+        try
+        {
+            await using NpgsqlConnection connection = new(ConnectionString);
+            await connection.OpenAsync();
+            await using NpgsqlCommand command = new(
+                $"SELECT count(*) FROM {MessagingOptions.DefaultSchema}.wolverine_dead_letters",
+                connection);
+
+            return (long)(await command.ExecuteScalarAsync() ?? 0L);
+        }
+#pragma warning disable CA1031 // A diagnosis reports what it can see; the assertion is what fails.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return -1;
+        }
+    }
+
     /// <summary>Every queue the broker holds, with its consumer and message counts.</summary>
     /// <returns>One line describing the broker, or a note when it is not reachable.</returns>
     public Task<string> QueuesAsync() => _rabbit is null
@@ -80,6 +107,15 @@ public sealed class OrderFlowFixture : IAsyncLifetime
     /// <summary>Gives the application's user its permissions back, so the outbox can drain.</summary>
     /// <returns>A task.</returns>
     public Task RestoreBrokerPermissionsAsync() => _rabbit!.SetPermissionsAsync(_brokerUser, ".*", ".*", ".*");
+
+    /// <summary>
+    /// Waits until a queue has a consumer again, and answers how many it saw (S7, after the restore).
+    /// </summary>
+    /// <param name="queueName">Queue to watch.</param>
+    /// <param name="timeout">How long to wait.</param>
+    /// <returns>The consumer count.</returns>
+    public Task<int> WaitForConsumersAsync(string queueName, TimeSpan timeout) =>
+        _rabbit!.WaitForConsumersAsync(queueName, timeout);
 
     public async Task InitializeAsync()
     {

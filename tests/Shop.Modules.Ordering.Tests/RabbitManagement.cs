@@ -84,6 +84,53 @@ internal sealed class RabbitManagement(HttpClient http)
     }
 
     /// <summary>
+    /// Waits until <paramref name="queueName"/> has a consumer again and returns how many it found.
+    /// </summary>
+    /// <remarks>
+    /// Revoking the vhost permissions kills the application's channels, and its listeners come back on
+    /// their own schedule - a message published in between sits in the queue, unconsumed, which from
+    /// the HTTP side looks exactly like a message that was never delivered. S7 waits for this before
+    /// it expects the order to move (docs/QUESTIONS.md Q17).
+    /// </remarks>
+    /// <param name="queueName">Queue to watch, for example <c>ordering</c>.</param>
+    /// <param name="timeout">How long to wait.</param>
+    /// <returns>The consumer count of the last read, <c>0</c> when none appeared.</returns>
+    internal async Task<int> WaitForConsumersAsync(string queueName, TimeSpan timeout)
+    {
+        DateTime deadline = DateTime.UtcNow.Add(timeout);
+        var consumers = 0;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                using HttpResponseMessage response = await http.GetAsync($"/api/queues/{_vhost}/{queueName}");
+
+                if (response.IsSuccessStatusCode)
+                {
+                    RabbitQueueState? queue = await response.Content.ReadFromJsonAsync<RabbitQueueState>();
+                    consumers = queue?.Consumers ?? 0;
+
+                    if (consumers > 0)
+                    {
+                        return consumers;
+                    }
+                }
+            }
+#pragma warning disable CA1031 // Waiting out an outage is the point; the caller reports the count.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                // The broker is still refusing the application: that is what the wait is for.
+            }
+
+            await Task.Delay(250);
+        }
+
+        return consumers;
+    }
+
+    /// <summary>
     /// Rewrites the permissions of <paramref name="user"/> on the vhost. Empty patterns deny everything,
     /// which is how S7 takes the broker away from the application while the broker itself stays up: a
     /// publish is then refused at the channel, exactly as it is when the broker is gone, and the outbox

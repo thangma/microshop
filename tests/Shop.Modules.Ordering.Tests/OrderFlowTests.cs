@@ -142,18 +142,38 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
             await fixture.RestoreBrokerPermissionsAsync();
         }
 
-        // The RabbitMQ sender restarts on its next attempt, not on a timer: while the permissions were
-        // gone its channel was shut down ("Wolverine will attempt to restart"), and a sender with
-        // nothing to send has no reason to try. One ordinary publish after the restore gives it that
-        // attempt - and proves the recovery the scenario is about, that the application can publish
-        // again at all.
+        // Revoking the permissions killed the application's channels, consumers included: the listener
+        // that reads the `ordering` queue comes back on its own schedule, and until it does a message
+        // sits in the queue and the order cannot move - which from the HTTP side is indistinguishable
+        // from a message that was never delivered (docs/QUESTIONS.md Q17). Waiting for the consumer
+        // asserts the recovery instead of racing it.
+        var consumers = await fixture.WaitForConsumersAsync("ordering", TimeSpan.FromSeconds(60));
+        consumers.ShouldBeGreaterThan(
+            0,
+            $"the ordering queue never got a consumer back after the outage; queues: {await fixture.QueuesAsync()}");
+
+        // And the sender restarts on its next attempt rather than on a timer, so one ordinary publish
+        // after the restore gives it that attempt - which also proves the application can publish again.
         await CreateProductAsync(onHand: 1, price: 1000m);
 
         // Nothing was lost: once the broker accepts the application again the outbox drains, the saga
         // runs and the order finishes exactly as it would have without the outage.
-        JsonElement order = await WaitForOrderAsync(customer, orderId,
-            candidate => candidate.GetProperty("status").GetString() != "Pending",
-            seconds: 90);
+        JsonElement order;
+        try
+        {
+            order = await WaitForOrderAsync(customer, orderId,
+                candidate => candidate.GetProperty("status").GetString() != "Pending",
+                seconds: 150);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The order never moved: say whether the outbox still holds the message or has abandoned
+            // it, and what the broker looks like, in the failure itself rather than in a rerun.
+            throw new InvalidOperationException(
+                $"{ex.Message}. Consumers read back: {consumers} on `ordering`, dead letters in the " +
+                $"outbox: {await fixture.DeadLetterCountAsync()}. Queues: {await fixture.QueuesAsync()}",
+                ex);
+        }
 
         order.GetProperty("status").GetString().ShouldBe("Confirmed");
         (await WaitForOnHandAsync(productId, 4)).GetProperty("onHand").GetInt32().ShouldBe(4);
