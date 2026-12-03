@@ -270,3 +270,78 @@
 **Reason.** The trace of a checkout crosses process boundaries twice: over HTTP (gateway to BFF to core) and over the broker (core to payment, through an `Envelope`). ASP.NET and `HttpClient` instrumentation cover the first hop; the `Wolverine` activity source is what carries the context through the second, so without `AddSource("Wolverine")` the payment spans of a checkout belong to a trace of their own and the "one trace" the dashboards promise cannot exist. The same is true for the metrics: `wolverine-messages-sent`, `-succeeded`, `-execution-time` and `-dead-letter-queue` are the numbers behind the outbox and dead-letter panels of INFRA section 6.
 
 **Consequence.** Loki's native OTLP ingestion files an OTLP record's trace context as the structured metadata `trace_id`, so nothing has to be appended to the message: the query is a metadata filter, `{service_name="shop-core"} | trace_id="<id>"`, which is what the Tempo datasource's trace-to-logs link and B9 both use. A first attempt had the collector's `transform` processor write `trace_id=<id>` into the body - the OTTL statement was rejected (`Concat` wants its delimiter, and the statement was otherwise unnecessary), and removing it also removed a processor from the hot path of every log line. B9 verifies the correlation with the trace id of a real checkout rather than checking that a field exists at all, and it also asserts that Prometheus holds at least one `wolverine_*` series and that one trace contains spans from gateway, bff-web, core and payment.
+
+## Q29 - Three handler attempts, doubling, then the dead-letter queue (P9.1)
+
+**Decision.** Every host installs one global failure rule in `AddShopMessaging`
+(`FailurePolicies.UseBoundedRetries`): a handler that throws is retried `Messaging:MaxHandlerAttempts`
+times (default 3) with a cooldown of `Messaging:HandlerRetrySeconds` (default 2 s) that doubles per
+retry, and after the last attempt the message goes to Wolverine's `wolverine-dead-letter-queue`. Both
+values are options, validated at start (1-5 attempts, 1-60 s).
+
+**Alternatives.** Leaving Wolverine's defaults alone gives the same shape in practice (its own bound is
+three attempts), but the number would live in a framework release note rather than in
+`deploy/.env.example`, `docs/INFRA.md` section 3 and the runbook, and nothing would fail if a future
+version changed it. An unbounded `RetryWithCooldown` was rejected outright: CONVENTIONS section 5 says
+never retry forever, and a poisoning message would hold a queue's consumer slot indefinitely.
+`Requeue` was the other candidate for the retry action; it frees the consumer while the message waits,
+but it also reorders it behind the rest of the queue, and a saga step that will fail again five
+seconds later gains nothing from that here.
+
+**Reason.** CONVENTIONS section 5 asks for exactly this: bounded exponential backoff, then
+dead-letter, never retry forever and never swallow. The cooldown is inline, so the longest a poison
+message can hold its queue is roughly six seconds at the default settings - short enough that the
+smoke test and the saga deadlines (120 s) never notice.
+
+**Consequence.** `FailurePolicies.RetryDelays` is a pure function with unit tests, so the bound is
+arithmetic rather than a claim; the validator rejects a configuration outside it; B7 fails the gate
+while any dead-letter queue holds a message *and* requires the queue to exist, and runs
+`scripts/replay-dead-letter.sh` in dry-run against the live broker, so the documented way out of the
+queue is exercised every gate. B9 asserts the broker's dead-letter depth is scraped, which is what the
+`shop-messaging` dashboard panel reads.
+
+## Q30 - The broker exports per-queue metrics, and the formatter owns `var` (P9.1, follow-up)
+
+**Decision.** `deploy/rabbitmq/20-shop.conf` sets `prometheus.return_per_object_metrics = true`, mounted
+into the image's own `/etc/rabbitmq/conf.d`. It is a file rather than an environment variable because
+the image reads that directory itself (it ships two files there), so nothing else about the broker's
+configuration changes.
+
+**Alternatives.** Querying the aggregate `rabbitmq_queues` series and dropping the per-queue panels:
+it would make the dead-letter panel a number that cannot say *which* queue, which is the only question
+an operator has. Leaving the panel as it was, showing "No data" forever, was the third option and the
+one the gate caught.
+
+**Reason.** `rabbitmq_prometheus` returns only the global aggregate unless that setting is on, so the
+`shop-messaging` dashboard's "Queue depth per queue" and "Dead-letter depth (broker side)" panels had
+nothing to read - P7.3 asserted that the dashboard *exists*, which it did. B9 now asserts the series
+behind the dead-letter panel, which is what turned a plausible dashboard into a checked one.
+
+**Consequence.** A stack whose RabbitMQ volume predates this file needs `down -v` only if the setting
+must reach an existing node; the file is read at start, so `docker compose ... up -d rabbitmq` is
+enough. And `int i = 0;` is not what the formatter wants: `dotnet format` reports IDE0007 as an error
+under this repository's `.editorconfig`, so the retry arithmetic uses `var` like the rest of `src/`.
+
+## Q31 - The vhost outage S7 creates takes the listeners down too (P9.1, phase-9 gate)
+
+**Decision.** S7 still runs the outage by emptying the application user's vhost permissions, and after
+the restore it waits for the `ordering` queue to report a consumer again, then gives the sender a nudge
+publish, polling the order in twenty-second slices for three minutes.
+
+**Alternatives.** Killing the container stayed rejected (Q17: RabbitMQ did not come back inside a
+minute). Making the assertion "the message is somewhere" instead of "the order completes" would have
+weakened the scenario into a tautology. Simply raising the deadline was the third attempt, and it did
+not help: the test failed three runs in a row at 90 s, then again at 150 s, which is what showed the
+problem was not patience.
+
+**Reason.** Revoking the permissions closes the application's channels, and Wolverine's *listeners* are
+on those channels: while they are down, a message the outbox publishes sits in the queue with nobody
+reading it, and from the HTTP side that is indistinguishable from a message that was never delivered.
+The host log said so and nothing else did - "Unexpected channel shutdown for RabbitMqSender ... Wolverine
+will attempt to restart" - and the two are only distinguishable from the broker's own view.
+
+**Consequence.** The test now asserts the recovery instead of racing it, and a failure starts with what
+the durability tables hold (envelopes waiting, envelopes abandoned), the consumer count and the queue
+states, because a CI annotation is truncated at the end and those three cases need three different
+fixes. The scenario's meaning is unchanged: the outage happens, the order completes afterwards, the
+stock drops and the cart empties.

@@ -106,6 +106,9 @@ jobs:
 
           data = json.loads(status.read_text())
           print(f"verdict: {data['verdict']} (phase {data['phase']})")
+          # The verdict is the line a phase gate is closed on, and artifacts are not always reachable;
+          # an annotation is.
+          print(f"::notice title=verdict::phase {data['phase']} {data['verdict']}")
 
           for step in data.get("steps", []):
               if step["status"] == "pass":

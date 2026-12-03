@@ -142,11 +142,52 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
             await fixture.RestoreBrokerPermissionsAsync();
         }
 
+        // Revoking the permissions killed the application's channels, consumers included: the listener
+        // that reads the `ordering` queue comes back on its own schedule, and until it does a message
+        // sits in the queue and the order cannot move - which from the HTTP side is indistinguishable
+        // from a message that was never delivered (docs/QUESTIONS.md Q17). Waiting for the consumer
+        // asserts the recovery instead of racing it.
+        var consumers = await fixture.WaitForConsumersAsync("ordering", TimeSpan.FromSeconds(60));
+        consumers.ShouldBeGreaterThan(
+            0,
+            $"the ordering queue never got a consumer back after the outage; queues: {await fixture.QueuesAsync()}");
+
+        // And the sender restarts on its next attempt rather than on a timer, so one ordinary publish
+        // after the restore gives it that attempt - which also proves the application can publish again.
+        await CreateProductAsync(onHand: 1, price: 1000m);
+
         // Nothing was lost: once the broker accepts the application again the outbox drains, the saga
         // runs and the order finishes exactly as it would have without the outage.
-        JsonElement order = await WaitForOrderAsync(customer, orderId,
-            candidate => candidate.GetProperty("status").GetString() != "Pending",
-            seconds: 90);
+        // The wait is done in slices with a publish between them. Each publish is what makes the
+        // sender try again, so a sender that came back from its channel shutdown late still gets a
+        // trigger instead of waiting for one; the whole window is still three minutes.
+        JsonElement order = default;
+        DateTime deadline = DateTime.UtcNow.AddSeconds(150);
+
+        while (true)
+        {
+            try
+            {
+                order = await WaitForOrderAsync(customer, orderId,
+                    candidate => candidate.GetProperty("status").GetString() != "Pending",
+                    seconds: 20);
+                break;
+            }
+            catch (InvalidOperationException) when (DateTime.UtcNow < deadline)
+            {
+                await CreateProductAsync(onHand: 1, price: 1000m);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // The order never moved. The diagnostics come first because a CI annotation is
+                // truncated at the end: whether the envelope is still in the outbox, was abandoned, or
+                // was delivered to a queue nobody reads needs three different fixes.
+                throw new InvalidOperationException(
+                    $"{await fixture.OutboxStateAsync()}; consumers on `ordering`: {consumers}; " +
+                    $"queues: {await fixture.QueuesAsync()}. {ex.Message}",
+                    ex);
+            }
+        }
 
         order.GetProperty("status").GetString().ShouldBe("Confirmed");
         (await WaitForOnHandAsync(productId, 4)).GetProperty("onHand").GetInt32().ShouldBe(4);

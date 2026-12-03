@@ -324,11 +324,18 @@ for queue in json.load(sys.stdin):
     if messages > 0:
         offenders.append(name)
 
-print("dead-letter queues: %s" % (", ".join(seen) if seen else "none"))
+if not seen:
+    print("no dead-letter queue exists: no application has started, or the policy that declares one is gone")
+    raise SystemExit(1)
+
+print("dead-letter queues: %s" % ", ".join(seen))
 if offenders:
     print("drain or replay these before closing the gate: %s" % ", ".join(offenders))
     raise SystemExit(1)
 '
+    # And the way out has to work, not just exist: the replay script reads the queue it names.
+    printf -- '-- ./scripts/replay-dead-letter.sh (dry run)\n'
+    ./scripts/replay-dead-letter.sh || return 1
 }
 
 if [[ $RUN_A -eq 0 && $RUN_B -eq 0 ]]; then

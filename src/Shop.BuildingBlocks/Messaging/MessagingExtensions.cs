@@ -84,6 +84,11 @@ public static class MessagingExtensions
             // order row), and it is the mode Wolverine 7 removes.
             options.MultipleHandlerBehavior = MultipleHandlerBehavior.Separated;
 
+            // Bounded retries with exponential backoff, then the dead-letter queue (docs/CONVENTIONS.md
+            // section 5). Without a rule here the bound is Wolverine's default, which is a framework
+            // detail; this makes it configuration, validated on start, and documented in the runbook.
+            options.UseBoundedRetries(messaging.MaxHandlerAttempts, TimeSpan.FromSeconds(messaging.HandlerRetrySeconds));
+
             configure?.Invoke(options);
         });
 

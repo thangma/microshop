@@ -32,6 +32,49 @@ The steps are numbered in the order `./scripts/verify.sh --gate B` runs them:
 - `B8` `./scripts/smoke.sh` (from Phase 5 on; skipped with a reason before that).
 - `B9` After Phase 7: a Tempo query for the smoke-test trace id returns spans from at least gateway, core, payment.
 
+## 2b. Gate 9: the clean-room run
+
+The final gate is not another step, it is the same two gates run where nothing has been built
+before: a fresh clone, `cp deploy/.env.example deploy/.env`, every profile up, `./scripts/verify.sh`,
+and then `down -v`. It answers the question a README cannot: does this repository, as committed,
+produce a working stack on a machine that has never seen it?
+
+```bash
+git clone https://github.com/thangma/microshop.git && cd microshop
+cp deploy/.env.example deploy/.env
+sudo sysctl -w vm.max_map_count=262144           # Linux, for the search profile
+./scripts/verify.sh                              # both gates for the highest phase: A1-A8, B1-B10
+docker compose -f deploy/docker-compose.yml \
+    --profile core --profile apps --profile search --profile ai --profile obs down -v
+```
+
+The evidence is `verify-status.json` with `"verdict": "pass"`, and the run is reproducible:
+`gh workflow run infra.yml -f phase=9 -f gate=both` does exactly the sequence above on a clean hosted
+runner - fresh clone, the env from the example, all five profiles, both gates, `down -v` in the
+teardown step - and publishes the verdict as an annotation.
+
+### Where each scenario is proved
+
+Gate 9 also means S1 to S10 of section 5 pass. They are not a separate suite: each one is a step of
+the gates above, and this is the map from the scenario to the check that would fail if it broke.
+
+| Scenario | Proved by | Runs in |
+|---|---|---|
+| S1 happy path | `OrderFlowTests.S1_…`, `StackScenarios.S1_…` and `scripts/smoke.sh` | A3, `dotnet test tests/Shop.E2E`, B8 |
+| S2 declined payment | `OrderFlowTests.S2_…`, `StackScenarios.S2_…`, smoke (mock in `fail`) | A3, E2E, B8 |
+| S3 payment timeout | `OrderFlowTests.S3_…` (3 s timeouts in the fixture, not 120 s) | A3 |
+| S4 quantity above stock | `OrderFlowTests.S4_…` | A3 |
+| S5 same `Idempotency-Key` twice | `CartTests.Checkout_SameKeyTwice_ReturnsTheSameOrderAndPublishesOnce` | A3 |
+| S6 same `CheckoutRequested` twice | `OrderFlowTests.S6_…` | A3 |
+| S7 broker down during checkout | `OrderFlowTests.S7_…` (vhost permissions revoked, then restored) | A3 |
+| S8 product in search and as a neighbour | `Shop.Services.Search.Tests`, `Shop.Services.Recommendation.Tests`, smoke | A3, B8 |
+| S9 unauthenticated and wrong role | `scripts/smoke.sh` (anonymous cart 401, customer creating a product 403) and `StackScenarios.S9_…` | B8, E2E |
+| S10 module role isolation | `./scripts/check-db-boundaries.sh` | B3 |
+
+Nothing in that table is asserted by a check that skips itself: `A3`, `B3`, `B8` and `B9` run on every
+phase gate from the phase that introduced them, and the two `StackScenarios` facts are covered twice -
+once by the smoke script in Gate B, once by the xUnit facts a reader can run by hand.
+
 ## 3. `scripts/verify.sh` contract
 
 - Usage: `./scripts/verify.sh [--gate A|B] [--phase N]`. Without flags: both gates for the highest phase marked in progress.

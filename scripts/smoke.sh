@@ -270,6 +270,21 @@ ALICE_TOKEN=$("$ROOT/scripts/get-token.sh" alice) || fail 'alice got no token fr
 ADMIN_TOKEN=$("$ROOT/scripts/get-token.sh" admin) || fail 'admin got no token from Keycloak'
 pass 'tokens for alice and admin'
 
+# 1b. S9: identity is refused where CONTRACTS says it is ------------------------------------
+# No token at all, and a token whose role is the wrong one. Both are answered by the edge, so they
+# prove the gateway's policy and not a BFF's good manners.
+anonymous=$(api "" GET "$GATEWAY_URL/bff/web/cart")
+expect_status "$anonymous" 401 'the cart without a token is refused'
+pass 'S9: an anonymous cart call is 401'
+
+wrong_role=$(api "$ALICE_TOKEN" POST "$GATEWAY_URL/bff/web/products" \
+    '{"sku":"smoke-forbidden","name":"Forbidden","category":"Coffee","price":1000,"currency":"VND","onHand":1}')
+if [[ $(status_of "$wrong_role") == 403 ]]; then
+    pass 'S9: a customer creating a product is 403'
+else
+    fail "S9: a customer creating a product answered $(status_of "$wrong_role"), expected 403 - $(body_of "$wrong_role")"
+fi
+
 # 2. admin creates a product, through the gateway ------------------------------------------
 available=$(api "$ADMIN_TOKEN" GET "$PAYMENT_URL/api/v1/payment/mock/behavior")
 payment_available=1
