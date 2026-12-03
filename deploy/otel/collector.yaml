@@ -28,15 +28,6 @@ processors:
   batch:
     timeout: 2s
     send_batch_size: 512
-  # Loki keeps the OTLP attributes as structured metadata, and a plain `|=` filter cannot see those.
-  # Copying the trace id into the body makes `{service_name="shop-core"} |= "trace_id=..."` work, and
-  # that is the query the dashboards and B9 use to go from a trace to its log lines.
-  transform/trace-id-in-body:
-    error_mode: ignore
-    log_statements:
-      - context: log
-        statements:
-          - 'set(log.body, Concat([log.body.string, " trace_id=", log.trace_id.string()]))'
 
 exporters:
   otlp/tempo:
@@ -78,5 +69,5 @@ service:
       exporters: [prometheus]
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, transform/trace-id-in-body, batch]
+      processors: [memory_limiter, batch]
       exporters: [otlphttp/loki]

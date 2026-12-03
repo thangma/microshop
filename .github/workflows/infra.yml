@@ -51,10 +51,20 @@ jobs:
       # toolchains Gate B never uses.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
-            /usr/local/share/boost /usr/share/swift
+          sudo rm -rf /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
+            /usr/local/share/boost /usr/share/swift /usr/local/share/chromium \
+            "$HOME/.rustup" "$HOME/.cargo"
           docker system prune -af --volumes
           df -h / | tail -1
+
+      # Phase 8 needs it too: A8 lints and builds the storefront on the runner before the container
+      # exists, and B10 drives that container with a browser.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/storefront/package-lock.json
 
       # Gate B step B6 runs the Core host itself, so the runner needs the SDK global.json pins.
       - name: Set up .NET
@@ -138,7 +148,15 @@ jobs:
           # is a missing row or an unconsumed message, and both are visible there.
           state=$(./scripts/stack-state.sh 2>&1 | tr '\n' '|' | cut -c1-900)
           [[ -n "$state" ]] && echo "::error title=stack state::$state"
-          for service in core payment gateway bff-web bff-mobile search reco opensearch ollama otel-collector tempo loki prometheus grafana postgres-exporter; do
+          # A full disk reads as half a dozen unrelated failures, so it belongs in the report.
+          echo "::error title=runner resources::$(df -h / /tmp 2>/dev/null | tail -n +2 | tr '\n' ' ') | $(
+            free -m 2>/dev/null | sed -n 2p | tr -s ' ')"
+          echo "::error title=docker disk::$(docker system df 2>/dev/null | tr '\n' ' ')"
+          # A container that has restarted is a container that lost what it was holding: Loki reports
+          # "Ingester is shutting down" to its collector long after the reason is gone from its log.
+          echo "::error title=container restarts::$(docker ps -a --format '{{.Names}}={{.Status}}' 2>/dev/null | tr '\n' ' ')"
+          echo "::error title=container memory::$(docker stats --no-stream --format '{{.Name}}={{.MemUsage}}' 2>/dev/null | tr '\n' ' ')"
+          for service in core payment gateway bff-web bff-mobile search reco storefront opensearch ollama otel-collector tempo loki prometheus grafana postgres-exporter; do
             # compose hides the services of a profile that is not enabled.
             message=$(docker compose -f deploy/docker-compose.yml \
               --profile core --profile apps --profile search --profile ai --profile obs \

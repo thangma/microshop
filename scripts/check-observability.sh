@@ -40,6 +40,10 @@ dev_env_value() {
     fi
 }
 
+# How long a readiness assertion may wait (B9 runs right after the stack comes up); the default is
+# what a cold profile needs, and a smaller value is only for exercising this script by hand.
+WAIT_SECONDS=${OBS_WAIT_SECONDS:-60}
+
 GRAFANA_USER=$(dev_env_value GRAFANA_ADMIN_USER)
 GRAFANA_USER=${GRAFANA_USER:-admin}
 GRAFANA_PASSWORD=$(dev_env_value GRAFANA_ADMIN_PASSWORD)
@@ -49,7 +53,8 @@ GRAFANA_PASSWORD=$(dev_env_value GRAFANA_ADMIN_PASSWORD)
 # Tempo answers /ready with 503 while its ingester warms up and Grafana needs a few seconds after
 # its migration, so one shot at each would make B9 a race against the machine it is testing.
 wait_for_contains() {
-    local description=$1 url=$2 text=$3 budget=${4:-60} deadline=$((SECONDS + budget)) body=""
+    local description=$1 url=$2 text=$3 budget=${4:-60}
+    local deadline=$((SECONDS + budget)) body=""
     while (( SECONDS < deadline )); do
         body=$(curl -fsS -m 10 "$url" 2>/dev/null) && grep -q "$text" <<<"$body" && { ok "$description"; return 0; }
         sleep 2
@@ -62,11 +67,11 @@ wait_for_contains() {
 
 printf 'observability pipeline (profile obs)\n'
 
-wait_for_contains "the collector's Prometheus endpoint answers" "http://localhost:8889/metrics" "otelcol" 60
-wait_for_contains "Tempo reports ready" "$TEMPO_URL/ready" "ready" 60
-wait_for_contains "Loki reports ready" "$LOKI_URL/ready" "ready" 60
-wait_for_contains "Prometheus reports ready" "$PROMETHEUS_URL/-/ready" "Ready" 60
-wait_for_contains "Grafana reports its health" "$GRAFANA_URL/api/health" '"database"[[:space:]]*:[[:space:]]*"ok"' 90
+wait_for_contains "the collector's Prometheus endpoint answers" "http://localhost:8889/metrics" "# HELP" "$WAIT_SECONDS"
+wait_for_contains "Tempo reports ready" "$TEMPO_URL/ready" "ready" "$WAIT_SECONDS"
+wait_for_contains "Loki reports ready" "$LOKI_URL/ready" "ready" "$WAIT_SECONDS"
+wait_for_contains "Prometheus reports ready" "$PROMETHEUS_URL/-/ready" "Ready" "$WAIT_SECONDS"
+wait_for_contains "Grafana reports its health" "$GRAFANA_URL/api/health" '"database"[[:space:]]*:[[:space:]]*"ok"' "$((WAIT_SECONDS + 30))"
 
 # The datasources are files (deploy/grafana/provisioning), and Grafana tries each one itself: its
 # own `health` answer is the assertion, not a curl from here.
@@ -124,7 +129,14 @@ done
 printf 'the messaging panels have data\n'
 outbox=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
     --data-urlencode 'query=count(shop_messaging_outbox_pending)' 2>/dev/null) || outbox=""
-if printf '%s' "$outbox" | grep -q '"value":\["'; then
+if printf '%s' "$outbox" | python3 -c '
+import json, sys
+
+try:
+    raise SystemExit(0 if json.load(sys.stdin)["data"]["result"] else 1)
+except Exception:
+    raise SystemExit(1)
+'; then
     ok "the outbox backlog gauge is scraped from postgres-exporter"
 else
     bad "the outbox backlog gauge is missing (deploy/postgres-exporter/queries.yaml)"
@@ -139,7 +151,14 @@ fi
 printf 'wolverine metrics\n'
 metric_answer=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
     --data-urlencode 'query=count({__name__=~"wolverine_.+"})' 2>/dev/null) || metric_answer=""
-if printf '%s' "$metric_answer" | grep -q '"value":\['; then
+if printf '%s' "$metric_answer" | python3 -c '
+import json, sys
+
+try:
+    raise SystemExit(0 if json.load(sys.stdin)["data"]["result"] else 1)
+except Exception:
+    raise SystemExit(1)
+'; then
     ok "Prometheus holds Wolverine's own metrics"
 else
     bad "Prometheus holds no wolverine_* metric"
@@ -147,63 +166,9 @@ else
 fi
 
 printf 'traces across the broker\n'
-trace_report=$(python3 - "$TEMPO_URL" <<'PY'
-import json
-import sys
-import time
-import urllib.parse
-import urllib.request
-
-tempo = sys.argv[1].rstrip("/")
-now = int(time.time())
-query = urllib.parse.urlencode({
-    "tags": "service.name=shop-gateway",
-    "limit": "20",
-    "start": str(now - 3600),
-    "end": str(now),
-})
-
-with urllib.request.urlopen(f"{tempo}/api/search?{query}", timeout=15) as response:
-    found = json.load(response)
-
-services_by_trace = {}
-
-for entry in found.get("traces", []):
-    trace_id = entry.get("traceID")
-
-    if not trace_id:
-        continue
-
-    try:
-        with urllib.request.urlopen(f"{tempo}/api/traces/{trace_id}", timeout=15) as response:
-            trace = json.load(response)
-    except OSError:
-        continue
-
-    names = set()
-
-    for batch in trace.get("batches", []):
-        for attribute in batch.get("resource", {}).get("attributes", []):
-            if attribute.get("key") == "service.name":
-                names.add(attribute["value"]["stringValue"])
-
-    if names:
-        services_by_trace[trace_id] = sorted(names)
-
-wanted = {"shop-gateway", "shop-bff-web", "shop-core", "shop-payment"}
-matching = [trace for trace, names in services_by_trace.items() if wanted.issubset(names)]
-
-print("traces=%d matching=%d" % (len(services_by_trace), len(matching)))
-
-for trace, names in list(services_by_trace.items())[:6]:
-    print("  %s: %s" % (trace, ",".join(names)))
-
-if matching:
-    print("match=%s" % matching[0])
-
-raise SystemExit(0 if matching else 1)
-PY
-)
+# The probe lives in scripts/tempo-trace-report.py: it answers the same question but reports the
+# shape of what it found, because "no single trace" has several causes that need different fixes.
+trace_report=$(python3 scripts/tempo-trace-report.py "$TEMPO_URL" 2>&1)
 if [[ $? -eq 0 ]]; then
     ok "a checkout trace spans gateway, bff-web, core and payment ($(printf '%s' "$trace_report" | head -1))"
 else
@@ -212,28 +177,72 @@ else
 fi
 
 printf 'logs carry the trace id\n'
-# The id the trace probe just matched, so this is the correlation Grafana draws and not a proxy for it.
-trace_id=$(printf '%s\n' "$trace_report" | sed -n 's/^match=//p' | head -1)
-log_filter="trace_id=$trace_id"
-[[ -n "$trace_id" ]] || log_filter="trace_id="
-now_ns=$(date +%s%N)
-start_ns=$((now_ns - 3600 * 1000000000))
-log_answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
-    --data-urlencode "query={service_name=\"shop-core\"} |= \"$log_filter\"" \
-    --data-urlencode 'limit=5' \
-    --data-urlencode "start=$start_ns" \
-    --data-urlencode "end=$now_ns" 2>/dev/null) || log_answer=""
-if printf '%s' "$log_answer" | python3 -c '
+# The id the trace probe just matched, so this is the correlation Grafana draws and not a proxy for
+# it. Without a match there is nothing to ask for, and `trace_id=""` would answer with every line.
+trace_id=$(printf '%s\n' "$trace_report" | sed -n 's/^ *match=//p' | head -1)
+
+# Loki holds the shop-core lines of one trace. A function because the caller asks it more than once.
+loki_has_lines() {
+    local id=$1 now_ns start_ns answer
+
+    now_ns=$(date +%s%N)
+    start_ns=$((now_ns - 3600 * 1000000000))
+    answer=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
+        --data-urlencode "query={service_name=\"shop-core\"} | trace_id=\"$id\"" \
+        --data-urlencode 'limit=5' \
+        --data-urlencode "start=$start_ns" \
+        --data-urlencode "end=$now_ns" 2>/dev/null) || answer=""
+
+    LAST_LOG_ANSWER=$answer
+    printf '%s' "$answer" | python3 -c '
 import json, sys
 
-streams = json.load(sys.stdin)["data"]["result"]
-lines = [value for stream in streams for value in stream["values"]]
-raise SystemExit(0 if lines else 1)
-' 2>/dev/null; then
-    ok "Loki holds the shop-core lines of that trace ($log_filter)"
+try:
+    streams = json.load(sys.stdin)["data"]["result"]
+except Exception:
+    raise SystemExit(1)
+
+raise SystemExit(0 if [v for s in streams for v in s["values"]] else 1)
+' 2>/dev/null
+}
+
+if [[ -z "$trace_id" ]]; then
+    bad "no checkout trace id from Tempo, so Loki cannot be asked for its lines"
 else
-    bad "Loki holds no shop-core line for $log_filter"
-    printf '      %s\n' "$(printf '%s' "$log_answer" | cut -c1-300)" >&2
+    # The collector batches, so the lines of a checkout that finished a second ago can still be in its
+    # queue: this waits for them instead of failing a pipeline that is working. A minute is longer than
+    # any batch timeout here and short enough to fail the step rather than the job.
+    found=0
+    for _ in $(seq 1 30); do
+        if loki_has_lines "$trace_id"; then
+            found=1
+            break
+        fi
+        sleep 2
+    done
+
+    if [[ $found -eq 1 ]]; then
+        ok "Loki holds the shop-core lines of the trace $trace_id"
+    else
+        bad "Loki holds no shop-core line for the trace $trace_id after 60 s"
+        printf '      %s\n' "$(printf '%s' "${LAST_LOG_ANSWER:-}" | cut -c1-300)" >&2
+        # Whether the pipeline moves logs at all: a tag-less re-check tells "this trace's lines were
+        # never sent" apart from "Loki takes no shop-core logs today", and those need different fixes.
+        reachable=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
+            --data-urlencode 'query={service_name="shop-core"}' \
+            --data-urlencode 'limit=1' \
+            --data-urlencode "start=$(( $(date +%s%N) - 900 * 1000000000 ))" \
+            --data-urlencode "end=$(date +%s%N)" 2>/dev/null | cut -c1-200) || reachable=""
+        printf '      any shop-core line in the window: %s\n' "${reachable:-none}" >&2
+        # And whether Loki receives *anything*: a pipeline that ships no logs at all is a different
+        # bug from one that ships every service but shop-core.
+        anyone=$(curl -fsS -m 10 --get "$LOKI_URL/loki/api/v1/query_range" \
+            --data-urlencode 'query={service_name=~".+"}' \
+            --data-urlencode 'limit=1' \
+            --data-urlencode "start=$(( $(date +%s%N) - 900 * 1000000000 ))" \
+            --data-urlencode "end=$(date +%s%N)" 2>/dev/null | cut -c1-200) || anyone=""
+        printf '      any line from any service in the window: %s\n' "${anyone:-none}" >&2
+    fi
 fi
 
 if [[ $failures -ne 0 ]]; then
@@ -241,4 +250,4 @@ if [[ $failures -ne 0 ]]; then
     exit 1
 fi
 
-printf 'observability pipeline ok\n'
+printf '\nobservability pipeline ok\n'

@@ -192,6 +192,17 @@ gate_a_agent_docs() {
     ./scripts/check-agent-docs.sh
 }
 
+# The storefront's own two commands, the same ones `web/storefront/README.md` (P9.2) names: lint over
+# Next's rule set and a production build, which is also the type check.
+gate_a_storefront() {
+    local storefront=$ROOT/web/storefront
+
+    [[ -d $storefront ]] || { echo 'web/storefront is missing' >&2; return 1; }
+    command -v npm >/dev/null 2>&1 || { echo 'npm is not installed' >&2; return 1; }
+
+    (cd "$storefront" && npm ci --no-audit --no-fund && npm run lint && npm run build && rm -rf .next)
+}
+
 # --- gate A ------------------------------------------------------------------------------
 
 if [[ $RUN_A -eq 1 ]]; then
@@ -216,6 +227,12 @@ if [[ $RUN_A -eq 1 ]]; then
 
     run_step A a-env "A6 no tracked .env" -- gate_a_no_tracked_env
     run_step A a-agent-docs "A7 harness-neutral agent docs" -- gate_a_agent_docs
+
+    if [[ $PHASE -ge 8 ]]; then
+        run_step A a-storefront "A8 storefront lint and build" -- gate_a_storefront
+    else
+        skip_step A "A8 storefront lint and build" "web/storefront arrives in Phase 8"
+    fi
 fi
 
 # --- gate B ------------------------------------------------------------------------------
@@ -242,7 +259,14 @@ gate_b_up() {
     local profiles
     profiles=$(profiles_for_phase "$PHASE")
     # shellcheck disable=SC2086 # intentional word splitting of the profile flags
-    docker compose -f deploy/docker-compose.yml --profile $profiles up -d --wait --build
+    docker compose -f deploy/docker-compose.yml --profile $profiles up -d --wait --build || return 1
+
+    # The images are built; the layer cache behind them is not needed again in this run and is worth
+    # gigabytes. On the CI runner that difference is the space between "the stack runs" and a full
+    # disk, which reads as unrelated failures: Postgres refusing to migrate, Loki's ingester dying.
+    if [[ -n "${CI:-}" ]] && have_docker; then
+        docker builder prune -af >/dev/null 2>&1 || true
+    fi
 }
 
 gate_b_health() {
@@ -361,6 +385,14 @@ else
         run_step B b-obs "B9 observability: collector, backends, datasources, traces and logs" -- ./scripts/check-observability.sh
     else
         skip_step B "B9 observability" "the obs profile arrives in Phase 7"
+    fi
+
+    if [[ "$PHASE" -ge 8 ]]; then
+        # B10 is a browser, not curl: the storefront is only proved by using it the way a customer
+        # does - Keycloak's own login form, the cart, the checkout, and the order that settles.
+        run_step B b-storefront "B10 storefront end-to-end (alice buys a coffee)" -- ./scripts/check-storefront-e2e.sh
+    else
+        skip_step B "B10 storefront end-to-end" "the storefront arrives in Phase 8"
     fi
 fi
 
