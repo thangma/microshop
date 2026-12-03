@@ -1,0 +1,82 @@
+# The web BFF: aggregation for the storefront, talking to Core, Search and Recommendation on the
+# cluster network. The edge is the gateway; nothing outside the namespace calls this Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: bff-web
+  labels:
+    app.kubernetes.io/name: bff-web
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app.kubernetes.io/name: bff-web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bff-web
+  labels:
+    app.kubernetes.io/name: bff-web
+    app.kubernetes.io/part-of: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bff-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bff-web
+        app.kubernetes.io/part-of: shop
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bff-web
+          image: shop/bff-web:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: shop-config
+          env:
+            - name: Downstreams__Core
+              value: http://core:8080
+            - name: Downstreams__Search
+              value: http://search:8080
+            - name: Downstreams__Recommendation
+              value: http://reco:8080
+          startupProbe:
+            # A slow start is not a broken host.
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              memory: 256Mi

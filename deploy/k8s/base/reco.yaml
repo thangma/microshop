@@ -1,0 +1,92 @@
+# The Recommendation service: pgvector neighbours in schema `reco`, inbox in `wolverine_reco`, and
+# the deterministic fake embedder unless the `ai` component and an overlay say otherwise.
+apiVersion: v1
+kind: Service
+metadata:
+  name: reco
+  labels:
+    app.kubernetes.io/name: reco
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app.kubernetes.io/name: reco
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reco
+  labels:
+    app.kubernetes.io/name: reco
+    app.kubernetes.io/part-of: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reco
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reco
+        app.kubernetes.io/part-of: shop
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reco
+          image: shop/reco:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: shop-config
+            - secretRef:
+                name: shop-secrets
+          env:
+            - name: ConnectionStrings__Recommendation
+              value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=reco_app;Password=$(RECO_DB_PASSWORD)
+            - name: ConnectionStrings__Messaging
+              value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=reco_app;Password=$(RECO_DB_PASSWORD)
+            - name: Messaging__Schema
+              value: wolverine_reco
+            - name: Rabbit__VirtualHost
+              value: $(RABBITMQ_DEFAULT_VHOST)
+            - name: Rabbit__User
+              value: $(RABBITMQ_DEFAULT_USER)
+            - name: Rabbit__Password
+              value: $(RABBITMQ_DEFAULT_PASS)
+          startupProbe:
+            # A .NET host building its EF model and connecting to the broker is not a broken host:
+            # liveness only starts counting once this passes, so a slow start cannot restart a pod that
+            # was still starting (docs/KUBERNETES.md section 8).
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 25m
+              memory: 192Mi
+            limits:
+              memory: 384Mi

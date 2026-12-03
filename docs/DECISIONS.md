@@ -162,3 +162,17 @@ retry) are validated options applied as one global rule; after the last attempt 
 `wolverine-dead-letter-queue`, which `docs/RUNBOOK.md` section 2 replays.
 **Consequence.** The bound is configuration with unit tests, the queue has a documented way out that
 the gate exercises, and the dashboard's dead-letter panels have a series behind them.
+
+## D18 - The cluster is plain YAML and kustomize, not a chart (Q33)
+
+**Context.** The stack needs a second deployment story next to compose: same images, same configuration,
+no rewriting of anything under `src/`.
+**Decision.** `deploy/k8s` holds Deployments, StatefulSets, Services, a Job and a few PVCs, composed by
+kustomize: a `base` plus three components (`obs`, `ai`, `opensearch`) that stand in for compose's
+profiles, and the overlays `kind` and `full`. The two inputs that cannot be manifests - credentials and
+the files compose mounts - are created by `scripts/k8s-{secrets,config}.sh` from `deploy/.env` and the
+existing files, so nothing is duplicated.
+**Consequence.** Anybody who can read a Deployment can read the whole cluster story, and `kubectl apply
+-k` needs no plugin. The cost is that templating beyond patches (values per environment, hooks, release
+history) is not here: there are two overlays because there are two environments, and the third one
+should be a patch in the same style rather than a reason to introduce Helm.

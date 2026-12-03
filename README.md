@@ -79,6 +79,26 @@ docker compose -f deploy/docker-compose.yml --profile core --profile apps up -d 
 That is about 3 GB of RAM for Docker and the same HTTP surface (`docs/INFRA.md` section 7 has the
 budget of each profile). Drop `--profile apps` too and only the datastores start (~1.5 GB).
 
+### Kubernetes mode - the same stack on a cluster
+
+The manifests in `deploy/k8s` run the whole stack on Kubernetes, from the same images and the same
+configuration files. On kind, in four commands:
+
+```bash
+cp deploy/.env.example deploy/.env
+./scripts/k8s-up.sh --kind        # cluster, images, apply, wait
+./scripts/k8s-verify.sh           # storefront, then the smoke test through port-forwards
+./scripts/k8s-down.sh --kind      # namespace and cluster, volumes included
+```
+
+`deploy/k8s/overlays/kind` is what a laptop-sized cluster carries (Search on PostgreSQL, the fake
+embedder, the observability stack); `deploy/k8s/overlays/full` adds OpenSearch and the model.
+[`docs/KUBERNETES.md`](docs/KUBERNETES.md) maps every compose service to its object, lists what differs,
+and says how the manifests are verified (`.github/workflows/k8s.yml`: kustomize render, kubeconform, and
+a kind run with the smoke test).
+
+Compose is still the default: the gates in `docs/TESTING.md` describe it.
+
 ## URLs and dev credentials
 
 | What | URL | Sign in |
@@ -135,7 +155,8 @@ network, a volume that predates a grant change).
 - `src/` - the .NET solution (`Shop.sln`).
 - `tests/` - architecture, module, service and end-to-end tests.
 - `web/storefront` - the Next.js storefront and its Playwright test.
-- `deploy/` - Docker Compose stack, Keycloak realm, PostgreSQL init, observability config.
+- `deploy/` - Docker Compose stack, Keycloak realm, PostgreSQL init, observability config, and
+  `deploy/k8s` for the Kubernetes manifests.
 - `scripts/` - build, verification and repair entry points.
 
 ## Working on this repository

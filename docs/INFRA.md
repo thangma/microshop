@@ -36,7 +36,7 @@ Each app listens on the port from the table below in both modes (`ASPNETCORE_URL
 Rules for the compose file
 - One user-defined network `shop-net`. Named volumes for postgres, rabbitmq, opensearch, ollama, grafana, prometheus, tempo, loki. `docker compose down -v` wipes everything.
 - Every service has a `healthcheck`; dependants use `depends_on: condition: service_healthy`. `docker compose up --wait` must succeed.
-- Resource limits (`mem_limit`) on OpenSearch (heap `-Xms512m -Xmx512m`, limit 1 GB), Keycloak (limit 768 MB), Ollama (limit configurable via env).
+- Resource limits (`mem_limit`) on OpenSearch (heap `-Xms512m -Xmx512m`, limit 1 GB), Keycloak (limit 768 MB), Ollama (limit configurable via env). The .NET services get room for what they actually do: `core` and `search` 512 MB (search reindexes the catalogue at startup), `payment` and `reco` 384 MB, the BFFs and the gateway 256 MB, which they use about a fifth of. A service at 90% of its limit restarts, and a restart during a gate reads as a service that never became ready.
 - App Dockerfiles: multi-stage (`mcr.microsoft.com/dotnet/sdk:10.0` to `aspnet:10.0`), non-root user, `dotnet publish -c Release --no-restore`, no secrets baked in.
 - Keycloak image may lack `curl`; implement the healthcheck with bash `/dev/tcp` or the bundled tooling, and verify it works.
 
@@ -162,3 +162,11 @@ Minimal mode for small machines: `core` + `apps`, `Embeddings__Provider=fake`, s
 - `deploy/postgres/init/01-init.sh` runs on the **first** boot of an empty volume only. A volume created
   before a grant change keeps the old privileges, so `docker compose ... down -v` and `up -d --wait` is
   the fix; `./scripts/check-db-boundaries.sh` (`B3`) says which grant is missing (`docs/QUESTIONS.md` Q20).
+
+## 9. Kubernetes
+
+`deploy/k8s` runs the same stack on a cluster: one namespace, the datastores as StatefulSets, the eight
+hosts as Deployments with probes instead of healthchecks, migrations as an init container of `core` and
+the seed as a Job. `docs/KUBERNETES.md` is the whole of it, including the two inputs that are not
+manifests (`scripts/k8s-secrets.sh` for credentials, `scripts/k8s-config.sh` for the files compose
+mounts). Compose stays the default and the gates describe it.

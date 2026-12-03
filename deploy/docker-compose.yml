@@ -326,7 +326,8 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
-    mem_limit: 256m
+    # The same margin as the other services that do real work: 81% of 256 MB at rest is not room.
+    mem_limit: 384m
 
   search:
     <<: *defaults
@@ -372,7 +373,9 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
-    mem_limit: 256m
+    # The service reindexes the catalogue on startup and holds the OpenSearch client; under 256 MB
+    # it lost that spike to the OOM killer and restarted, which reads as a gate failing to see it ready.
+    mem_limit: 512m
 
   reco:
     <<: *defaults
@@ -419,7 +422,9 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
-    mem_limit: 256m
+    # pgvector answers and the embedding pipeline both live in the managed heap; 256 MB left it at 94%
+    # of its limit for the whole run.
+    mem_limit: 384m
 
   core:
     <<: *defaults

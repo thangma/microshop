@@ -1,0 +1,29 @@
+# The whole thing, for a cluster worth more than a laptop: base, observability, OpenSearch and the
+# embedding model, with the two switches that turn the defaults around.
+#
+# The images are the same `shop/<name>:dev` tags; point them at a registry by adding a `newName:` to
+# each entry below (`ghcr.io/you/shop-core`) after pushing them.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+components:
+  - ../../components/obs
+  - ../../components/opensearch
+  - ../../components/ai
+
+patches:
+  # Search indexes into OpenSearch, and Recommendation asks Ollama for the real embedding.
+  - target:
+      kind: ConfigMap
+      name: shop-config
+    patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: shop-config
+      data:
+        Search__Backend: opensearch
+        Embeddings__Provider: ollama

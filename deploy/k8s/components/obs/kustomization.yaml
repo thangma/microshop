@@ -1,0 +1,13 @@
+# The observability half of the stack (docs/INFRA.md section 6), as a kustomize component: the overlay
+# that wants traces, metrics and dashboards adds it under `components:`.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - pvc.yaml
+  - otel-collector.yaml
+  - tempo.yaml
+  - loki.yaml
+  - prometheus.yaml
+  - grafana.yaml
+  - postgres-exporter.yaml

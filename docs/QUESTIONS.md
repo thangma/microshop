@@ -345,3 +345,49 @@ the durability tables hold (envelopes waiting, envelopes abandoned), the consume
 states, because a CI annotation is truncated at the end and those three cases need three different
 fixes. The scenario's meaning is unchanged: the outage happens, the order completes afterwards, the
 stock drops and the cart empties.
+
+## Q32 - A memory limit tight enough to restart a service is a gate that fails for no reason
+
+**Decision.** `search` runs with 512 MB, `payment` and `reco` with 384 MB, and B2 polls each app's
+`/health/ready` for 90 s instead of asking once.
+
+**Alternatives.** Leaving the 256 MB limits and retrying B2 alone would have hidden a real OOM kill
+behind patience. Shrinking the startup reindex to fit 256 MB trades a compose value for startup
+behaviour nobody asked to change. Treating a restarted container as a failed gate is the third option
+and it is what the Clean-room run for phase 9 hit: `shop-search-1` reported *Up 3 minutes* while every
+other container reported five, so it had restarted, and B2's single request landed in the gap - the
+gate said "B2 failed" and nothing else.
+
+**Reason.** The limits were picked as round numbers, not measured: at the end of that run the .NET
+services sat at 81% (`payment`), 89% (`search`) and 94% (`reco`) of a 256 MB cap, which is not
+headroom, it is a countdown. The BFFs and the gateway use a fifth of theirs.
+
+**Consequence.** `search` reindexing the catalogue after a deploy no longer risks the kernel killing it
+mid-scan, and a restart during a gate costs ninety seconds rather than a red run. Readiness is still
+required: a container that keeps crashing still fails B2, and the failure now prints the status it
+answered and its last twenty log lines. The failure report also gained `RestartCount`, `OOMKilled` and
+the exit code per container, because uptime alone cannot tell an OOM kill from a crash.
+
+## Q33 - Plain manifests under kustomize, and what is not a manifest (P10)
+
+**Decision.** `deploy/k8s` is plain Kubernetes YAML composed by kustomize - one `base`, three components
+standing in for the compose profiles, two overlays - with the Secret built from `deploy/.env` and the
+file-backed ConfigMaps built from the files compose already mounts.
+
+**Alternatives.** Helm was the obvious one and it buys nothing here: one environment (kind) is what CI
+proves and the second (`full`) is a patch away, so the templating, the values files and the release
+history would be machinery around two YAML documents. Duplicating the realm, the init script and the
+dashboard JSON into ConfigMaps inside `deploy/k8s` was the other temptation: it renders with a plain
+`kubectl kustomize` and no script, but it puts two copies of a file that changes into the repository, and
+the copy that stops being updated is the one nobody reads. Kustomize's own `configMapGenerator` cannot
+reach outside its directory without switching the load restrictor off, which is a flag every caller would
+have to remember.
+
+**Reason.** The rule the repository already follows is that a file lives in one place and the tooling
+points at it (`deploy/docker-compose.yml` mounts `deploy/keycloak/shop-realm.json`). Two idempotent
+scripts keep that true for the cluster, and `kubectl apply -k` stays a command anybody can run.
+
+**Consequence.** `kubectl apply -k deploy/k8s/overlays/kind` on its own starts every pod, and two of them
+wait for a ConfigMap that a script creates; `scripts/k8s-up.sh` runs the scripts first and says so. A
+`check-k8s.sh` cross-check fails the build when a manifest mounts a ConfigMap nothing creates, which is
+what keeps the two halves honest.
