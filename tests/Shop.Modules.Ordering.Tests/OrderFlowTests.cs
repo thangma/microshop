@@ -158,21 +158,35 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
 
         // Nothing was lost: once the broker accepts the application again the outbox drains, the saga
         // runs and the order finishes exactly as it would have without the outage.
-        JsonElement order;
-        try
+        // The wait is done in slices with a publish between them. Each publish is what makes the
+        // sender try again, so a sender that came back from its channel shutdown late still gets a
+        // trigger instead of waiting for one; the whole window is still three minutes.
+        JsonElement order = default;
+        DateTime deadline = DateTime.UtcNow.AddSeconds(150);
+
+        while (true)
         {
-            order = await WaitForOrderAsync(customer, orderId,
-                candidate => candidate.GetProperty("status").GetString() != "Pending",
-                seconds: 150);
-        }
-        catch (InvalidOperationException ex)
-        {
-            // The order never moved: say whether the outbox still holds the message or has abandoned
-            // it, and what the broker looks like, in the failure itself rather than in a rerun.
-            throw new InvalidOperationException(
-                $"{ex.Message}. Consumers read back: {consumers} on `ordering`, dead letters in the " +
-                $"outbox: {await fixture.DeadLetterCountAsync()}. Queues: {await fixture.QueuesAsync()}",
-                ex);
+            try
+            {
+                order = await WaitForOrderAsync(customer, orderId,
+                    candidate => candidate.GetProperty("status").GetString() != "Pending",
+                    seconds: 20);
+                break;
+            }
+            catch (InvalidOperationException) when (DateTime.UtcNow < deadline)
+            {
+                await CreateProductAsync(onHand: 1, price: 1000m);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // The order never moved. The diagnostics come first because a CI annotation is
+                // truncated at the end: whether the envelope is still in the outbox, was abandoned, or
+                // was delivered to a queue nobody reads needs three different fixes.
+                throw new InvalidOperationException(
+                    $"{await fixture.OutboxStateAsync()}; consumers on `ordering`: {consumers}; " +
+                    $"queues: {await fixture.QueuesAsync()}. {ex.Message}",
+                    ex);
+            }
         }
 
         order.GetProperty("status").GetString().ShouldBe("Confirmed");

@@ -61,28 +61,37 @@ public sealed class OrderFlowFixture : IAsyncLifetime
     public string ConnectionString => _postgres!.GetConnectionString();
 
     /// <summary>
-    /// How many envelopes Wolverine gave up on (its own dead-letter table), or <c>-1</c> when the table
-    /// is not there. A message that never arrives is either still in the outbox or was abandoned, and
-    /// the two need different fixes, so a failing assertion says which.
+    /// What the durability tables hold: envelopes waiting to be published, and envelopes Wolverine
+    /// gave up on. A message that never arrives is in one of those two states, or in neither.
     /// </summary>
-    /// <returns>The count.</returns>
-    public async Task<long> DeadLetterCountAsync()
+    /// <returns>One line, or the reason it could not be read.</returns>
+    public async Task<string> OutboxStateAsync()
     {
         try
         {
             await using NpgsqlConnection connection = new(ConnectionString);
             await connection.OpenAsync();
             await using NpgsqlCommand command = new(
-                $"SELECT count(*) FROM {MessagingOptions.DefaultSchema}.wolverine_dead_letters",
+                $"""
+                 SELECT
+                     (SELECT count(*) FROM {MessagingOptions.DefaultSchema}.wolverine_outgoing) AS outgoing,
+                     (SELECT count(*) FROM {MessagingOptions.DefaultSchema}.wolverine_dead_letters) AS dead
+                 """,
                 connection);
+            await using NpgsqlDataReader reader = await command.ExecuteReaderAsync();
 
-            return (long)(await command.ExecuteScalarAsync() ?? 0L);
+            if (!await reader.ReadAsync())
+            {
+                return "the durability tables are empty";
+            }
+
+            return $"outbox {reader.GetInt64(0)} waiting, {reader.GetInt64(1)} dead letter(s)";
         }
 #pragma warning disable CA1031 // A diagnosis reports what it can see; the assertion is what fails.
-        catch (Exception)
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
-            return -1;
+            return $"the durability tables could not be read: {ex.Message}";
         }
     }
 
