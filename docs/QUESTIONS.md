@@ -391,3 +391,26 @@ scripts keep that true for the cluster, and `kubectl apply -k` stays a command a
 wait for a ConfigMap that a script creates; `scripts/k8s-up.sh` runs the scripts first and says so. A
 `check-k8s.sh` cross-check fails the build when a manifest mounts a ConfigMap nothing creates, which is
 what keeps the two halves honest.
+
+## Q34 - A ten-minute demo document, and what it refuses to promise
+
+**Decision.** `docs/DEMO.md` is a minute-by-minute script from `git clone` to a confirmed order, and it
+opens in *minimal mode*: the reader changes `SEARCH_BACKEND=postgres` and `EMBEDDINGS_PROVIDER=fake` in
+`deploy/.env` before the first `up`, which trades OpenSearch (~1.5 GB) and the Ollama model (~3 GB) for
+the same HTTP surface.
+
+**Alternatives.** Writing the demo around the full profile set was the honest-looking option, and it
+makes the promise false: a first run then includes a 270 MB model pull that blocks `--wait`, on a machine
+nobody has measured. A second alternative was to publish per-step timings; the repository has no laptop
+to measure them on.
+
+**Reason.** The demo has to be true for a stranger on an unknown machine, and the only timings this
+project can defend are the two CI runs that exist: the full gate on a 4-vCPU runner in 10 m 24 s and the
+kind job in 7 m 24 s. So the document schedules the *human* minutes, puts the build in the middle as an
+unattended step with something to read, and quotes the CI numbers as a scale rather than a stopwatch. The
+full-profile command stays one paragraph away, with its cost stated.
+
+**Consequence.** The demo's path is the one `docs/INFRA.md` section 7 calls minimal mode, and it is not
+the path the phase gates run - Gate B uses every profile. The document says so where it matters, and the
+"what this demo does not have" section lists the mock payment, the missing e-mail and shipping, the single
+machine and the published dev credentials, because a demo that hides those teaches the wrong thing.

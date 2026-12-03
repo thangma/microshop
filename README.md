@@ -7,9 +7,10 @@ consumers and an order saga.
 
 Everything runs in Docker on your machine. No cloud account, no API key, no paid license.
 
-**Status:** complete. Phases 0-9 of [`docs/PLAN.md`](docs/PLAN.md) are done and the final phase gate
-(Gate 9: a clean-room run from a fresh clone) is green - `docs/PROGRESS.md` has one line per task with
-the run that proved it.
+**Status:** complete. All forty tasks of [`docs/PLAN.md`](docs/PLAN.md) are done - phases 0 to 10,
+which includes the Kubernetes stack - and all eleven gates are green: Gate 9 is a clean-room run from a
+fresh clone, Gate 10 is the same stack on a real `kind` cluster. `docs/PROGRESS.md` has one line per
+task with the run that proved it.
 
 ## What you can do with it
 
@@ -19,6 +20,16 @@ gateway and a BFF, the Cart module turns the cart into an `CheckoutRequested` ev
 Ordering saga reserves stock through Catalog and authorises payment through the Payment mock, and the
 confirmation comes back to Catalog, Cart and Recommendation. The whole story is in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the trace of your own click is in Grafana.
+
+## Ten minutes, from clone to a confirmed order
+
+[`docs/DEMO.md`](docs/DEMO.md) is the step-by-step version of this page for someone who has just cloned
+the repository: the preflight, the two `.env` lines that keep a first build small enough to fit in ten
+minutes, the checkout in a browser, the trace of that click in Grafana, and the teardown. Start there if
+you want to see it work before you read the design.
+
+The commands below are the same stack with the full feature set - OpenSearch and a real embedding model
+included, which is why they take longer on a first run.
 
 ## Requirements
 
@@ -153,7 +164,8 @@ network, a volume that predates a grant change).
 ## Layout
 
 - `docs/` - the specs: architecture, conventions, contracts, infrastructure, testing, plan, runbook,
-  decisions. Start at [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+  decisions, Kubernetes. [`docs/DEMO.md`](docs/DEMO.md) is the hands-on tour; start at
+  [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - `src/` - the .NET solution (`Shop.sln`).
 - `tests/` - architecture, module, service and end-to-end tests.
 - `web/storefront` - the Next.js storefront and its Playwright test.
