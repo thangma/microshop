@@ -36,7 +36,7 @@ Each app listens on the port from the table below in both modes (`ASPNETCORE_URL
 Rules for the compose file
 - One user-defined network `shop-net`. Named volumes for postgres, rabbitmq, opensearch, ollama, grafana, prometheus, tempo, loki. `docker compose down -v` wipes everything.
 - Every service has a `healthcheck`; dependants use `depends_on: condition: service_healthy`. `docker compose up --wait` must succeed.
-- Resource limits (`mem_limit`) on OpenSearch (heap `-Xms512m -Xmx512m`, limit 1 GB), Keycloak (limit 768 MB), Ollama (limit configurable via env).
+- Resource limits (`mem_limit`) on OpenSearch (heap `-Xms512m -Xmx512m`, limit 1 GB), Keycloak (limit 768 MB), Ollama (limit configurable via env). The .NET services get room for what they actually do: `core` and `search` 512 MB (search reindexes the catalogue at startup), `payment` and `reco` 384 MB, the BFFs and the gateway 256 MB, which they use about a fifth of. A service at 90% of its limit restarts, and a restart during a gate reads as a service that never became ready.
 - App Dockerfiles: multi-stage (`mcr.microsoft.com/dotnet/sdk:10.0` to `aspnet:10.0`), non-root user, `dotnet publish -c Release --no-restore`, no secrets baked in.
 - Keycloak image may lack `curl`; implement the healthcheck with bash `/dev/tcp` or the bundled tooling, and verify it works.
 

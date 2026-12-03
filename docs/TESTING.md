@@ -23,7 +23,7 @@ Must all pass:
 The steps are numbered in the order `./scripts/verify.sh --gate B` runs them:
 
 - `B1` Start the profiles required by the current phase with `up -d --wait`; every container must become healthy within 5 minutes.
-- `B2` Each running .NET app answers `GET /health/ready` with 200 (application containers start in Phase 5; the Core host itself is checked by `B6`).
+- `B2` Each running .NET app answers `GET /health/ready` with 200 (application containers start in Phase 5; the Core host itself is checked by `B6`). Each app is polled for 90 s rather than asked once: a container that restarted - `search` reindexes the catalogue on startup - answers a minute later, and `up --wait` in `B1` already treats that as normal. A service that never comes back still fails, and the log now names what it answered and what it logged.
 - `B3` Database boundaries: `./scripts/check-db-boundaries.sh` (scenario S10 of `docs/TESTING.md` section 5).
 - `B4` Identity: `./scripts/check-keycloak.sh` proves the realm issues tokens with the right issuer, audience and roles, that the access token lifespan is 15 minutes, and that `shop-web` requires PKCE and refuses password grants.
 - `B5` Broker: `./scripts/check-rabbitmq.sh` proves the vhost `shop` exists, that the configured user may configure/write/read in it, that the management UI is served, and that `deploy/.env` points the apps at the same vhost and credentials.

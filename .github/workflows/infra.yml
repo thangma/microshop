@@ -158,6 +158,9 @@ jobs:
           # A container that has restarted is a container that lost what it was holding: Loki reports
           # "Ingester is shutting down" to its collector long after the reason is gone from its log.
           echo "::error title=container restarts::$(docker ps -a --format '{{.Names}}={{.Status}}' 2>/dev/null | tr '\n' ' ')"
+          # Uptime says a container restarted; nothing said whether it was killed for its memory or
+          # crashed, and those are a compose limit and a bug respectively.
+          echo "::error title=container kills::$(docker ps -aq 2>/dev/null | xargs -r docker inspect --format '{{.Name}} restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}}' 2>/dev/null | tr '\n' ' ')"
           echo "::error title=container memory::$(docker stats --no-stream --format '{{.Name}}={{.MemUsage}}' 2>/dev/null | tr '\n' ' ')"
           for service in core payment gateway bff-web bff-mobile search reco storefront opensearch ollama otel-collector tempo loki prometheus grafana postgres-exporter; do
             # compose hides the services of a profile that is not enabled.

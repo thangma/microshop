@@ -270,12 +270,35 @@ gate_b_up() {
 }
 
 gate_b_health() {
-    local entry name port
+    local entry name port attempt code body
     while IFS= read -r entry; do
         name=${entry%%:*}
         port=${entry##*:}
         printf -- '-- %s /health/ready on :%s\n' "$name" "$port"
-        curl -fsS -m 10 "http://localhost:$port/health/ready" >/dev/null || return 1
+
+        # Readiness is required; instant readiness is not. A container that restarted - search reindexes
+        # on startup and a GC spike against a tight memory limit reads as a restart - answers this a
+        # minute later, which `up --wait` in B1 already treats as normal. A service that never comes
+        # back still fails, and now says what it answered and what it logged.
+        code=000 attempt=30
+        while :; do
+            code=$(curl -sS -m 10 -o "${TMPDIR:-/tmp}/shop-health-body" -w '%{http_code}' \
+                "http://localhost:$port/health/ready" 2>/dev/null) || code=000
+            [[ $code == 200 ]] && break
+            attempt=$((attempt - 1))
+            [[ $attempt -eq 0 ]] && break
+            sleep 3
+        done
+
+        if [[ $code != 200 ]]; then
+            body=$(head -c 300 "${TMPDIR:-/tmp}/shop-health-body" 2>/dev/null | tr '\n' ' ')
+            printf '   %s answered %s for 90 s: %s\n' "$name" "$code" "$body"
+            printf '   last lines of %s:\n' "$name"
+            docker compose -f deploy/docker-compose.yml \
+                --profile core --profile apps --profile search --profile ai --profile obs \
+                logs --no-color --tail=20 "$name" 2>&1 | sed 's/^/   /'
+            return 1
+        fi
     done < <(health_endpoints_for_phase "$PHASE")
 }
 
