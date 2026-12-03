@@ -299,3 +299,25 @@ while any dead-letter queue holds a message *and* requires the queue to exist, a
 `scripts/replay-dead-letter.sh` in dry-run against the live broker, so the documented way out of the
 queue is exercised every gate. B9 asserts the broker's dead-letter depth is scraped, which is what the
 `shop-messaging` dashboard panel reads.
+
+## Q30 - The broker exports per-queue metrics, and the formatter owns `var` (P9.1, follow-up)
+
+**Decision.** `deploy/rabbitmq/20-shop.conf` sets `prometheus.return_per_object_metrics = true`, mounted
+into the image's own `/etc/rabbitmq/conf.d`. It is a file rather than an environment variable because
+the image reads that directory itself (it ships two files there), so nothing else about the broker's
+configuration changes.
+
+**Alternatives.** Querying the aggregate `rabbitmq_queues` series and dropping the per-queue panels:
+it would make the dead-letter panel a number that cannot say *which* queue, which is the only question
+an operator has. Leaving the panel as it was, showing "No data" forever, was the third option and the
+one the gate caught.
+
+**Reason.** `rabbitmq_prometheus` returns only the global aggregate unless that setting is on, so the
+`shop-messaging` dashboard's "Queue depth per queue" and "Dead-letter depth (broker side)" panels had
+nothing to read - P7.3 asserted that the dashboard *exists*, which it did. B9 now asserts the series
+behind the dead-letter panel, which is what turned a plausible dashboard into a checked one.
+
+**Consequence.** A stack whose RabbitMQ volume predates this file needs `down -v` only if the setting
+must reach an existing node; the file is read at start, so `docker compose ... up -d rabbitmq` is
+enough. And `int i = 0;` is not what the formatter wants: `dotnet format` reports IDE0007 as an error
+under this repository's `.editorconfig`, so the retry arithmetic uses `var` like the rest of `src/`.

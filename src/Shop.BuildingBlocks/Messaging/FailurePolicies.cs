@@ -30,10 +30,10 @@ public static class FailurePolicies
             throw new ArgumentOutOfRangeException(nameof(cooldown), cooldown, "The cooldown must be positive.");
         }
 
-        int retries = maxHandlerAttempts - 1;
-        TimeSpan[] delays = new TimeSpan[retries];
+        var retries = maxHandlerAttempts - 1;
+        var delays = new TimeSpan[retries];
 
-        for (int index = 0; index < retries; index++)
+        for (var index = 0; index < retries; index++)
         {
             delays[index] = cooldown * Math.Pow(2, index);
         }
@@ -49,7 +49,7 @@ public static class FailurePolicies
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        TimeSpan[] delays = RetryDelays(maxHandlerAttempts, cooldown);
+        var delays = RetryDelays(maxHandlerAttempts, cooldown);
 
         // One attempt means no retry at all: the message is dead-lettered the first time it fails,
         // because `RetryWithCooldown()` with no delays describes a rule with nothing to do.

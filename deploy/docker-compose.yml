@@ -85,6 +85,9 @@ services:
       - "15692:15692"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      # The image reads /etc/rabbitmq/conf.d itself (it ships two files there); this one turns on
+      # per-queue metrics, which is what the dashboards and B9 read.
+      - ./rabbitmq/20-shop.conf:/etc/rabbitmq/conf.d/20-shop.conf:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 15s
