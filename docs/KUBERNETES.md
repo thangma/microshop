@@ -142,6 +142,14 @@ a kind cluster on a runner, the images built and loaded, the overlay applied, th
 through the gateway, and the cluster deleted afterwards. It is not part of Gate A or Gate B - those
 describe compose - but it is the only evidence that these manifests run.
 
+What that evidence currently amounts to: the `render` job has passed on these manifests in CI
+(run 47042659930), and every object here has also been validated against the Kubernetes 1.33 schemas
+locally. The `kind` job has not reached a green conclusion: its first attempts failed on the cluster
+itself - pods left `Pending` by their CPU requests, a liveness probe restarting hosts that were still
+starting, both fixed in `60494e8` - and the attempts after that never started because the account's
+GitHub Actions budget ran out (`docs/PROGRESS.md`, phase 10). The manifests are unproven on a live
+cluster until that job is green; treat `docs/PLAN.md` phase 10 as open.
+
 ## 8. When something is not right
 
 - **`ImagePullBackOff` on `shop/*:dev`.** The images are built locally, not pushed. On kind use

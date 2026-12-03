@@ -169,3 +169,12 @@ images and the same configuration files, with no change under `src/`. The specif
   green, i.e. the manifests rendered, validated and running the smoke test on a real cluster.
 
 **Gate 10:** `.github/workflows/k8s.yml` green - both jobs, and the run recorded in `docs/PROGRESS.md`.
+
+**BLOCKER - GitHub Actions budget (2026-12-03 06:11 UTC).** Every job of every workflow now fails
+before it starts: *"The job was not started because recent account payments have failed or your
+spending limit needs to be increased"* (`ci.yml` and `k8s.yml`, run 47048091879). Nothing that needs a
+runner can be verified until the billing setting is restored; the next actionable step is to fix the
+spending limit in the account's Billing settings, then re-dispatch `gh workflow run k8s.yml` and
+re-dispatch the phase-9 gate that the fix must not disturb. Everything in phase 10 is implemented and
+locally checked - schema validation, the overlays composed, every reference resolved - but the kind job
+has not been green, so no task here is ticked.
