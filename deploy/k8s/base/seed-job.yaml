@@ -1,6 +1,10 @@
 # The development catalogue (docs/INFRA.md section 4). It is a Job rather than an init container: it
 # runs once per cluster, not once per core pod, and `kubectl wait --for=condition=complete` in
 # scripts/k8s-up.sh is what makes the rest of the rollout wait for it.
+#
+# Migrations run here first. The Job is applied at the same time as core, so without its own `migrate`
+# step a seed that wins the race retries against schemas that do not exist yet - which is what the first
+# kind run did, twice, before the backoff limit saved it.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -22,17 +26,17 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-      containers:
-        - name: seed
+      initContainers:
+        - name: migrate
           image: shop/core:dev
           imagePullPolicy: IfNotPresent
-          args: ["seed"]
-          envFrom:
+          args: ["migrate"]
+          envFrom: &envFrom
             - configMapRef:
                 name: shop-config
             - secretRef:
                 name: shop-secrets
-          env:
+          env: &env
             - name: ConnectionStrings__Catalog
               value: Host=postgres;Port=5432;Database=$(POSTGRES_DB);Username=catalog_app;Password=$(CATALOG_DB_PASSWORD)
             - name: ConnectionStrings__Cart
@@ -49,6 +53,19 @@ spec:
               value: $(RABBITMQ_DEFAULT_USER)
             - name: Rabbit__Password
               value: $(RABBITMQ_DEFAULT_PASS)
+          resources:
+            requests:
+              cpu: 25m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+      containers:
+        - name: seed
+          image: shop/core:dev
+          imagePullPolicy: IfNotPresent
+          args: ["seed"]
+          envFrom: *envFrom
+          env: *env
           resources:
             requests:
               cpu: 25m

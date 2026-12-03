@@ -35,7 +35,13 @@ spec:
         app.kubernetes.io/part-of: shop
     spec:
       securityContext:
+        # The runner stage of web/storefront/Dockerfile does not switch user, so the pod says which one
+        # to use rather than asking the kubelet to insist on an image that declares none - `runAsNonRoot`
+        # alone is rejected with "image will run as root" (docs/KUBERNETES.md section 8).
         runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -85,9 +91,17 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 20
             failureThreshold: 4
+          volumeMounts:
+            # Next.js writes its fetch cache at runtime, and /app belongs to root in the image: an
+            # emptyDir keeps that write inside the pod instead of making the whole tree writable.
+            - name: next-cache
+              mountPath: /app/.next/cache
           resources:
             requests:
               cpu: 50m
               memory: 192Mi
             limits:
               memory: 448Mi
+      volumes:
+        - name: next-cache
+          emptyDir: {}
