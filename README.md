@@ -1,45 +1,148 @@
 # Shop
 
-A local-first learning demo of a 2026-style e-commerce backend: a .NET modular monolith (Catalog, Cart, Ordering), a few extracted services (Payment mock, Search, Recommendation), a YARP gateway with two BFFs, and RabbitMQ + Wolverine for the transactional outbox, idempotent consumers and an order saga.
+A local-first learning demo of a 2026-style e-commerce backend: a .NET modular monolith (Catalog,
+Cart, Ordering), a few extracted services (Payment mock, Search, Recommendation), a YARP gateway with
+two BFFs, a Next.js storefront, and RabbitMQ + Wolverine for the transactional outbox, idempotent
+consumers and an order saga.
 
 Everything runs in Docker on your machine. No cloud account, no API key, no paid license.
 
-**Status:** early. The specs are complete; the code is being built phase by phase. See `docs/PLAN.md` for what is done.
+**Status:** complete. Phases 0-9 of [`docs/PLAN.md`](docs/PLAN.md) are done and the final phase gate
+(Gate 9: a clean-room run from a fresh clone) is green - `docs/PROGRESS.md` has one line per task with
+the run that proved it.
 
-## Layout
+## What you can do with it
 
-- `docs/` - the specs: architecture, conventions, contracts, infrastructure, testing, plan. Start at `docs/ARCHITECTURE.md`.
-- `src/` - the .NET solution (`Shop.sln`).
-- `tests/` - architecture, module and end-to-end tests.
-- `deploy/` - Docker Compose stack, Keycloak realm, Postgres init, observability config.
-- `scripts/` - build and verification entry points.
+Open <http://localhost:3000>, sign in as `alice` / `alice`, add a coffee to the cart, check out, and
+watch the order page until it says **Confirmed**: behind that click a checkout command goes through the
+gateway and a BFF, the Cart module turns the cart into an `CheckoutRequested` event in its outbox, the
+Ordering saga reserves stock through Catalog and authorises payment through the Payment mock, and the
+confirmation comes back to Catalog, Cart and Recommendation. The whole story is in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the trace of your own click is in Grafana.
+
+## Requirements
+
+- Docker with Compose v2 (the stack pulls pinned images; no build tool is needed for the full mode).
+- `.NET 10 SDK` (`global.json` pins it) only if you run the apps from your IDE instead of containers.
+- bash (WSL2 or Git Bash on Windows) for the scripts.
+- Node 22 only if you work on `web/storefront` outside its container.
 
 ## Quick start
 
-Requires the .NET 10 SDK (`global.json` pins it), Docker with Compose v2, and bash (WSL2 or Git Bash on Windows).
-
 ```bash
-dotnet build Shop.sln -warnaserror          # build
-dotnet test Shop.sln --filter "Category!=E2E"  # unit + integration + architecture
-./scripts/verify.sh                          # full verification (both gates)
+cp deploy/.env.example deploy/.env      # dev defaults, git-ignored
+docker compose -f deploy/docker-compose.yml --profile core --profile apps \
+    --profile search --profile ai --profile obs up -d --build --wait
+./scripts/smoke.sh                      # the whole checkout through the gateway, in a terminal
 ```
 
-Infrastructure only (apps run from your IDE), and the full stack:
+On Linux, raise the map count first, or OpenSearch dies a few seconds after it starts:
+
+```bash
+sudo sysctl -w vm.max_map_count=262144
+```
+
+`up --wait` returns only when every container is healthy, which for the `ai` profile includes
+downloading and loading the embedding model (~270 MB, once per volume).
+
+### Infra mode - the daily loop
+
+Datastores in Docker, the .NET apps from your IDE or `dotnet watch`, so a breakpoint works:
 
 ```bash
 docker compose -f deploy/docker-compose.yml --profile core up -d --wait
-docker compose -f deploy/docker-compose.yml --profile core --profile apps \
-    --profile search --profile ai up -d --build --wait
+dotnet run --project src/Shop.Core                     # 5100, and the same for the other hosts
 ```
 
-Profile `search` adds OpenSearch and profile `ai` adds Ollama with the embedding model pulled on
-first boot; both are what `search` (5104) and `reco` (5105) need. Without them, start the apps with
-`SEARCH_BACKEND=postgres` and `EMBEDDINGS_PROVIDER=fake`. On Linux, raise
-`sudo sysctl -w vm.max_map_count=262144` before the `search` profile - OpenSearch refuses to start
-otherwise (`docs/INFRA.md` section 8).
+Apps started this way read `appsettings.Development.json` and use `localhost` URLs (`docs/INFRA.md`
+section 3). The Core host also runs the migrations: `dotnet run --project src/Shop.Core -- migrate`.
 
-`deploy/.env.example` holds the dev defaults; copy it to `deploy/.env` (git-ignored) before starting containers.
+### Full mode - everything in containers
+
+Add `--profile apps` to the command above; it brings the gateway, both BFFs, Payment, Search,
+Recommendation and the storefront, all built from this checkout. This is what the phase gates run and
+what [`scripts/verify.sh`](scripts/verify.sh) drives.
+
+### Minimal mode - a small machine
+
+`search` (OpenSearch, ~1.5 GB) and `ai` (Ollama with a model, ~3 GB) are the expensive profiles, and
+nothing else needs them:
+
+```bash
+# in deploy/.env
+SEARCH_BACKEND=postgres        # full-text search in PostgreSQL instead of OpenSearch
+EMBEDDINGS_PROVIDER=fake       # deterministic hashing embeddings instead of Ollama
+
+docker compose -f deploy/docker-compose.yml --profile core --profile apps up -d --build --wait
+```
+
+That is about 3 GB of RAM for Docker and the same HTTP surface (`docs/INFRA.md` section 7 has the
+budget of each profile). Drop `--profile apps` too and only the datastores start (~1.5 GB).
+
+## URLs and dev credentials
+
+| What | URL | Sign in |
+|---|---|---|
+| Storefront | <http://localhost:3000> | `alice` / `alice` (customer), `admin` / `admin` (admin + customer) |
+| Gateway (the only API entry point) | <http://localhost:8080> | Bearer token from Keycloak |
+| BFF for the web app / for mobile | <http://localhost:5101>, <http://localhost:5102> | - |
+| Core, Payment, Search, Recommendation | <http://localhost:5100>, 5103, 5104, 5105 | - |
+| Keycloak | <http://localhost:8180> | `admin` / `shop-dev-keycloak-admin` |
+| RabbitMQ management | <http://localhost:15672> | `shop-app` / `shop-dev-rabbit` |
+| OpenSearch | <http://localhost:9200> | - |
+| Ollama | <http://localhost:11434> | - |
+| Grafana | <http://localhost:3001> | `admin` / `shop-dev-grafana` |
+| Prometheus | <http://localhost:9090> | - |
+| Tempo / Loki (behind Grafana usually) | <http://localhost:3200>, <http://localhost:3100> | - |
+
+The passwords are the dev values in `deploy/.env.example`; change them in `deploy/.env` if you like.
+A token for `curl` is one command: `./scripts/get-token.sh alice` prints one, and
+`./scripts/get-token.sh admin` prints one with the `admin` role.
+
+## Verification
+
+```bash
+./scripts/verify.sh                     # both gates for the highest phase in progress
+./scripts/verify.sh --phase 9           # the final gate: everything
+./scripts/verify.sh --gate A            # static and in-process only (no Docker runtime)
+```
+
+Gate A is the build, the formatter, the unit/integration/architecture tests, the banned-package and
+compose-config checks; Gate B starts the stack and checks identity, the broker, the database
+boundaries, `/health/ready` on every app, the smoke test through the gateway, the observability
+pipeline and the storefront in a browser. Both write `verify-status.json`; `docs/TESTING.md` explains
+every step and the ten scenarios (S1-S10) they cover.
+
+Tear it down, volumes included, when you are done - that is what the clean-room run in
+`docs/PLAN.md` P9.3 does:
+
+```bash
+docker compose -f deploy/docker-compose.yml \
+    --profile core --profile apps --profile search --profile ai --profile obs down -v
+```
+
+## When something is wrong
+
+[`docs/RUNBOOK.md`](docs/RUNBOOK.md): what the messaging layer guarantees, how to replay a
+dead-lettered message, and the failures this stack is known to produce (a full disk on a CI runner, an
+OpenSearch that needs `vm.max_map_count`, a Keycloak issuer that differs inside and outside the
+network, a volume that predates a grant change).
+
+## Layout
+
+- `docs/` - the specs: architecture, conventions, contracts, infrastructure, testing, plan, runbook,
+  decisions. Start at [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+- `src/` - the .NET solution (`Shop.sln`).
+- `tests/` - architecture, module, service and end-to-end tests.
+- `web/storefront` - the Next.js storefront and its Playwright test.
+- `deploy/` - Docker Compose stack, Keycloak realm, PostgreSQL init, observability config.
+- `scripts/` - build, verification and repair entry points.
 
 ## Working on this repository
 
-Contributors and AI agents start at **[`AGENTS.md`](AGENTS.md)** - the single source of truth for how work is chosen, verified and recorded, and for the non-negotiable rules. Harness-specific entry files (`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, ...) are pointers to it; see `docs/HARNESSES.md`.
+Contributors and AI agents start at **[`AGENTS.md`](AGENTS.md)** - the single source of truth for how
+work is chosen, verified and recorded, and for the non-negotiable rules. Harness-specific entry files
+(`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, ...) are pointers to it; see
+[`docs/HARNESSES.md`](docs/HARNESSES.md). Decisions that deviate from the specs, and why, are in
+[`docs/QUESTIONS.md`](docs/QUESTIONS.md), summarised as short ADRs in
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
