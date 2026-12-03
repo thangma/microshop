@@ -142,6 +142,13 @@ public sealed class OrderFlowTests(OrderFlowFixture fixture) : IAsyncLifetime
             await fixture.RestoreBrokerPermissionsAsync();
         }
 
+        // The RabbitMQ sender restarts on its next attempt, not on a timer: while the permissions were
+        // gone its channel was shut down ("Wolverine will attempt to restart"), and a sender with
+        // nothing to send has no reason to try. One ordinary publish after the restore gives it that
+        // attempt - and proves the recovery the scenario is about, that the application can publish
+        // again at all.
+        await CreateProductAsync(onHand: 1, price: 1000m);
+
         // Nothing was lost: once the broker accepts the application again the outbox drains, the saga
         // runs and the order finishes exactly as it would have without the outage.
         JsonElement order = await WaitForOrderAsync(customer, orderId,
