@@ -97,7 +97,9 @@ embedder, the observability stack); `deploy/k8s/overlays/full` adds OpenSearch a
 and says how the manifests are verified (`.github/workflows/k8s.yml`: kustomize render, kubeconform, and
 a kind run with the smoke test).
 
-Compose is still the default: the gates in `docs/TESTING.md` describe it.
+Compose is still the default: the gates in `docs/TESTING.md` describe it, and Gate 10
+(`.github/workflows/k8s.yml`) is the cluster's own - `render` validates the manifests, `kind` runs the
+smoke test on a real one.
 
 ## URLs and dev credentials
 

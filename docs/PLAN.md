@@ -152,29 +152,26 @@ The compose stack is the product; this phase is the same stack behind the Kubern
 images and the same configuration files, with no change under `src/`. The specification is
 `docs/KUBERNETES.md`.
 
-- [ ] **P10.1 Manifests.** `deploy/k8s`: a `base` (PostgreSQL, Redis, RabbitMQ, Keycloak, the eight
+- [x] **P10.1 Manifests.** `deploy/k8s`: a `base` (PostgreSQL, Redis, RabbitMQ, Keycloak, the eight
   hosts, the seed Job), the components `obs`, `ai` and `opensearch` that stand in for compose's
   profiles, the overlays `kind` and `full`, and the two scripts that create what is not a manifest -
   `scripts/k8s-secrets.sh` from `deploy/.env` and `scripts/k8s-config.sh` from the files compose mounts.
   Probes from the health endpoints, `resources.limits` from `mem_limit`, no secret in git.
-- [ ] **P10.2 A cluster and a check.** `scripts/k8s-{images,up,down,verify}.sh` and
+- [x] **P10.2 A cluster and a check.** `scripts/k8s-{images,up,down,verify}.sh` and
   `deploy/k8s/kind-config.yaml`, so `./scripts/k8s-up.sh --kind` builds, loads, applies and waits, and
   `./scripts/k8s-verify.sh` runs the storefront check and `scripts/smoke.sh` through port-forwards.
   `scripts/check-k8s.sh` renders every overlay, validates it with kubeconform and cross-checks the
   references no schema can (`.github/workflows/k8s.yml`).
-- [ ] **P10.3 Documentation.** `docs/KUBERNETES.md`, a README section, `docs/INFRA.md` section 9,
+- [x] **P10.3 Documentation.** `docs/KUBERNETES.md`, a README section, `docs/INFRA.md` section 9,
   `docs/DECISIONS.md` and `docs/QUESTIONS.md` entries.
 
   Verify (all three): `./scripts/check-k8s.sh` green and the `kind` job of `.github/workflows/k8s.yml`
   green, i.e. the manifests rendered, validated and running the smoke test on a real cluster.
 
-**Gate 10:** `.github/workflows/k8s.yml` green - both jobs, and the run recorded in `docs/PROGRESS.md`.
+**Gate 10:** `.github/workflows/k8s.yml` green in [47071968857](https://github.com/thangma/microshop/actions/runs/47071968857) - `render` in five seconds (kustomize, kubeconform, references) and `the stack on a kind cluster` in seven minutes (eight images built and loaded, the overlay applied, the smoke test through the gateway, the cluster deleted). Gate 9 was re-run on the same tree in [47069294669](https://github.com/thangma/microshop/actions/runs/47069294669) and stayed green.
 
-**BLOCKER - GitHub Actions budget (2026-12-03 06:11 UTC).** Every job of every workflow now fails
-before it starts: *"The job was not started because recent account payments have failed or your
-spending limit needs to be increased"* (`ci.yml` and `k8s.yml`, run 47048091879). Nothing that needs a
-runner can be verified until the billing setting is restored; the next actionable step is to fix the
-spending limit in the account's Billing settings, then re-dispatch `gh workflow run k8s.yml` and
-re-dispatch the phase-9 gate that the fix must not disturb. Everything in phase 10 is implemented and
-locally checked - schema validation, the overlays composed, every reference resolved - but the kind job
-has not been green, so no task here is ticked.
+**Resolved - GitHub Actions budget (2026-12-03 08:40 UTC).** Every workflow failed for two hours
+before its first step: *"The job was not started because recent account payments have failed or your
+spending limit needs to be increased"* - the private repository's included compute had been spent by the
+phase gates. The repository was made public, where standard runners are free and unlimited, and the
+k8s run above is the first thing that started afterwards. Nothing in the code changed for it.
