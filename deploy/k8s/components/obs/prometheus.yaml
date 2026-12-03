@@ -62,7 +62,7 @@ spec:
               mountPath: /prometheus
           resources:
             requests:
-              cpu: 50m
+              cpu: 20m
               memory: 128Mi
             limits:
               memory: 512Mi

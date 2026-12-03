@@ -81,6 +81,15 @@ spec:
               containerPort: 8080
           envFrom: *envFrom
           env: *env
+          startupProbe:
+            # A .NET host building its EF model and connecting to the broker is not a broken host:
+            # liveness only starts counting once this passes, so a slow start cannot restart a pod that
+            # was still starting (docs/KUBERNETES.md section 8).
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             httpGet:
               path: /health/ready
@@ -97,7 +106,7 @@ spec:
             failureThreshold: 4
           resources:
             requests:
-              cpu: 200m
+              cpu: 50m
               memory: 256Mi
             limits:
               memory: 512Mi

@@ -54,6 +54,13 @@ spec:
               value: http://search:8080
             - name: Downstreams__Recommendation
               value: http://reco:8080
+          startupProbe:
+            # A slow start is not a broken host.
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             httpGet:
               path: /health/ready
@@ -69,7 +76,7 @@ spec:
             failureThreshold: 4
           resources:
             requests:
-              cpu: 100m
+              cpu: 25m
               memory: 96Mi
             limits:
               memory: 256Mi

@@ -67,7 +67,7 @@ spec:
               mountPath: /usr/share/opensearch/data
           resources:
             requests:
-              cpu: 200m
+              cpu: 100m
               memory: 768Mi
             limits:
               memory: 1Gi
