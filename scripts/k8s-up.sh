@@ -40,11 +40,23 @@ done
 
 command -v kubectl >/dev/null 2>&1 || { printf 'kubectl is not on PATH\n' >&2; exit 1; }
 
+# A wait that fails should hand back the cluster it found, not just the line it was waiting for: the
+# pods that are not ready and the events that say why are the only useful part of a red run.
+describe_the_cluster() {
+    printf -- '-- pods\n'
+    kubectl --namespace "$NAMESPACE" get pods -o wide
+    printf -- '-- events\n'
+    kubectl --namespace "$NAMESPACE" get events --sort-by=.lastTimestamp | tail -n 20
+}
+
 wait_rollout() { # wait_rollout <kind/name ...>
     local target
     for target in "$@"; do
         printf -- '-- waiting for %s\n' "$target"
-        kubectl --namespace "$NAMESPACE" rollout status "$target" --timeout "$TIMEOUT"
+        kubectl --namespace "$NAMESPACE" rollout status "$target" --timeout "$TIMEOUT" || {
+            describe_the_cluster
+            return 1
+        }
     done
 }
 
@@ -73,7 +85,12 @@ wait_rollout statefulset/postgres statefulset/rabbitmq deployment/redis deployme
 
 # The catalogue seed is a Job, so "ready" is a condition rather than a rollout.
 printf -- '-- waiting for the seed job\n'
-kubectl --namespace "$NAMESPACE" wait --for=condition=complete job/shop-seed --timeout "$TIMEOUT"
+kubectl --namespace "$NAMESPACE" wait --for=condition=complete job/shop-seed --timeout "$TIMEOUT" || {
+    kubectl --namespace "$NAMESPACE" describe job shop-seed
+    kubectl --namespace "$NAMESPACE" logs job/shop-seed --tail=40 --all-containers 2>&1 || true
+    describe_the_cluster
+    exit 1
+}
 
 # Whatever the overlay applied, in one list: the base has eight deployments and the kind overlay
 # adds six more, and listing them by hand is how a manifest ends up applied but never waited for.

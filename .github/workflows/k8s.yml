@@ -95,13 +95,15 @@ jobs:
           # The dev defaults of deploy/.env.example are what every gate uses; the Secret is built from
           # this file and never from git.
           cp deploy/.env.example deploy/.env
-          ./scripts/k8s-up.sh --kind
+          # The step log lives on a blob store a reviewer cannot always reach; the transcript is kept
+          # so the failure step below can turn its tail into an annotation.
+          ./scripts/k8s-up.sh --kind 2>&1 | tee /tmp/bring-up.log
           # The images are in the node now; the layer cache behind them is worth gigabytes and the
           # runner has to keep pods alive on what is left.
           docker builder prune -af >/dev/null 2>&1 || true
 
       - name: The smoke test, through the gateway, on the cluster
-        run: ./scripts/k8s-verify.sh
+        run: ./scripts/k8s-verify.sh 2>&1 | tee /tmp/verify.log
 
       - name: Say what the cluster looked like when it failed
         if: failure()
@@ -109,6 +111,9 @@ jobs:
           # Diagnosis only: nothing here may turn a failed run into a differently failed one.
           set -uo pipefail
           command -v kubectl >/dev/null 2>&1 || { echo "::error title=kubectl::kubectl was never installed"; exit 0; }
+          for log in /tmp/bring-up.log /tmp/verify.log; do
+            [ -f "$log" ] && echo "::error title=$(basename "$log")::$(tail -n 25 "$log" | tr '\n' '|')"
+          done
           kubectl get pods --namespace shop -o wide 2>&1 | tail -n 40
           kubectl get events --namespace shop --sort-by=.lastTimestamp 2>&1 | tail -n 30
           for pod in $(kubectl get pods --namespace shop -o name 2>/dev/null | head -n 8); do
