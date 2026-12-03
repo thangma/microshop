@@ -142,13 +142,16 @@ a kind cluster on a runner, the images built and loaded, the overlay applied, th
 through the gateway, and the cluster deleted afterwards. It is not part of Gate A or Gate B - those
 describe compose - but it is the only evidence that these manifests run.
 
-What that evidence currently amounts to: the `render` job has passed on these manifests in CI
-(run 47042659930), and every object here has also been validated against the Kubernetes 1.33 schemas
-locally. The `kind` job has not reached a green conclusion: its first attempts failed on the cluster
-itself - pods left `Pending` by their CPU requests, a liveness probe restarting hosts that were still
-starting, both fixed in `60494e8` - and the attempts after that never started because the account's
-GitHub Actions budget ran out (`docs/PROGRESS.md`, phase 10). The manifests are unproven on a live
-cluster until that job is green; treat `docs/PLAN.md` phase 10 as open.
+Both jobs are green: [run 47071968857](https://github.com/thangma/microshop/actions/runs/47071968857)
+rendered and validated both overlays in five seconds, and took the stack from eight images to a running
+cluster, the smoke test and a teardown in seven minutes. Gate 10 is that run.
+
+Getting there cost three red runs, and each one named something the manifests had wrong rather than
+something the cluster did: pods left `Pending` because the sum of CPU *requests* was more than a
+two-core node had, a liveness probe restarting hosts that were still building their EF model, a seed
+Job racing core's migrations, and a storefront pod the kubelet refused because the image declares no
+user and the pod asked it to be non-root. All four are fixed in `60494e8` and `50b197c`, and the
+failures are why `scripts/k8s-up.sh` now dumps the pods and the events it found instead of a timeout.
 
 ## 8. When something is not right
 
