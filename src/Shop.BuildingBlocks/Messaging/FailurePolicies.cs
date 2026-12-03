@@ -49,7 +49,7 @@ public static class FailurePolicies
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        var delays = RetryDelays(maxHandlerAttempts, cooldown);
+        TimeSpan[] delays = RetryDelays(maxHandlerAttempts, cooldown);
 
         // One attempt means no retry at all: the message is dead-lettered the first time it fails,
         // because `RetryWithCooldown()` with no delays describes a rule with nothing to do.
