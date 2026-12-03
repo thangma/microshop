@@ -22,6 +22,18 @@ public sealed partial class MessagingOptionsValidator : IValidateOptions<Messagi
             failures.Add($"{MessagingOptions.SectionName}:Schema must be a lower-case PostgreSQL identifier, got '{options.Schema}'.");
         }
 
+        if (options.MaxHandlerAttempts is < 1 or > 5)
+        {
+            failures.Add(
+                $"{MessagingOptions.SectionName}:MaxHandlerAttempts must be between 1 and 5, got {options.MaxHandlerAttempts}.");
+        }
+
+        if (options.HandlerRetrySeconds is < 1 or > 60)
+        {
+            failures.Add(
+                $"{MessagingOptions.SectionName}:HandlerRetrySeconds must be between 1 and 60, got {options.HandlerRetrySeconds}.");
+        }
+
         if (string.IsNullOrWhiteSpace(options.Exchange))
         {
             failures.Add($"{MessagingOptions.SectionName}:Exchange is required.");

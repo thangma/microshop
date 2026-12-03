@@ -30,6 +30,15 @@ public sealed class MessagingOptions
     /// <summary>Creates exchanges, queues and bindings the application declares, on start.</summary>
     public bool AutoProvision { get; set; } = true;
 
+    /// <summary>
+    /// How many times a handler runs before its message is dead-lettered (docs/CONVENTIONS.md
+    /// section 5: bounded backoff, then the dead-letter queue - never an endless retry).
+    /// </summary>
+    public int MaxHandlerAttempts { get; set; } = 3;
+
+    /// <summary>First retry cooldown in seconds; every later retry doubles it.</summary>
+    public int HandlerRetrySeconds { get; set; } = 2;
+
     /// <summary>Builds the AMQP URI RabbitMQ expects, escaping credentials and virtual host.</summary>
     public string BuildAmqpUri()
     {

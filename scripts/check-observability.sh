@@ -148,6 +148,25 @@ fi
 # Everything below needs a request to have gone through the stack, which is why B9 runs after the
 # smoke test: the trace, the metric and the log line all describe that checkout.
 
+printf 'dead letters are visible\n'
+# The dashboard has a panel for the broker's dead-letter depth; this proves the series behind it is
+# scraped, so the panel shows a number rather than "No data" (docs/RUNBOOK.md section 1).
+dlq=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
+    --data-urlencode 'query=count(rabbitmq_queue_messages{queue=~".*dead.*|.*dlq.*"})' 2>/dev/null) || dlq=""
+if printf '%s' "$dlq" | python3 -c '
+import json, sys
+
+try:
+    raise SystemExit(0 if json.load(sys.stdin)["data"]["result"] else 1)
+except Exception:
+    raise SystemExit(1)
+'; then
+    ok "the broker's dead-letter depth is scraped"
+else
+    bad "no rabbitmq_queue_messages series for a dead-letter queue (the dashboard panel would be empty)"
+    printf '      %s\n' "$(printf '%s' "$dlq" | cut -c1-300)" >&2
+fi
+
 printf 'wolverine metrics\n'
 metric_answer=$(curl -fsS -m 10 --get "$PROMETHEUS_URL/api/v1/query" \
     --data-urlencode 'query=count({__name__=~"wolverine_.+"})' 2>/dev/null) || metric_answer=""
