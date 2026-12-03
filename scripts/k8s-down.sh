@@ -30,13 +30,24 @@ done
 
 command -v kubectl >/dev/null 2>&1 || { printf 'kubectl is not on PATH\n' >&2; exit 1; }
 
+# Nothing to talk to is the state this script is asked for, not an error: a caller that tears down
+# after a failed bring-up should not fail again because the bring-up never got that far.
+if ! kubectl cluster-info >/dev/null 2>&1; then
+    printf 'no cluster answers kubectl: nothing to delete\n'
+    exit 0
+fi
+
 printf -- '-- deleting namespace %s\n' "$NAMESPACE"
 kubectl delete namespace "$NAMESPACE" --ignore-not-found --wait=true
 
 if [[ $DELETE_CLUSTER -eq 1 ]]; then
     command -v kind >/dev/null 2>&1 || { printf 'kind is not on PATH\n' >&2; exit 1; }
-    printf -- '-- deleting kind cluster %s\n' "$KIND_CLUSTER"
-    kind delete cluster --name "$KIND_CLUSTER"
+    if kind get clusters 2>/dev/null | grep -qx "$KIND_CLUSTER"; then
+        printf -- '-- deleting kind cluster %s\n' "$KIND_CLUSTER"
+        kind delete cluster --name "$KIND_CLUSTER"
+    else
+        printf 'kind cluster %s does not exist\n' "$KIND_CLUSTER"
+    fi
 fi
 
 printf 'the stack is gone\n'

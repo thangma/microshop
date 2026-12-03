@@ -162,3 +162,11 @@ Minimal mode for small machines: `core` + `apps`, `Embeddings__Provider=fake`, s
 - `deploy/postgres/init/01-init.sh` runs on the **first** boot of an empty volume only. A volume created
   before a grant change keeps the old privileges, so `docker compose ... down -v` and `up -d --wait` is
   the fix; `./scripts/check-db-boundaries.sh` (`B3`) says which grant is missing (`docs/QUESTIONS.md` Q20).
+
+## 9. Kubernetes
+
+`deploy/k8s` runs the same stack on a cluster: one namespace, the datastores as StatefulSets, the eight
+hosts as Deployments with probes instead of healthchecks, migrations as an init container of `core` and
+the seed as a Job. `docs/KUBERNETES.md` is the whole of it, including the two inputs that are not
+manifests (`scripts/k8s-secrets.sh` for credentials, `scripts/k8s-config.sh` for the files compose
+mounts). Compose stays the default and the gates describe it.

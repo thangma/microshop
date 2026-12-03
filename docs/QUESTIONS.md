@@ -367,3 +367,27 @@ mid-scan, and a restart during a gate costs ninety seconds rather than a red run
 required: a container that keeps crashing still fails B2, and the failure now prints the status it
 answered and its last twenty log lines. The failure report also gained `RestartCount`, `OOMKilled` and
 the exit code per container, because uptime alone cannot tell an OOM kill from a crash.
+
+## Q33 - Plain manifests under kustomize, and what is not a manifest (P10)
+
+**Decision.** `deploy/k8s` is plain Kubernetes YAML composed by kustomize - one `base`, three components
+standing in for the compose profiles, two overlays - with the Secret built from `deploy/.env` and the
+file-backed ConfigMaps built from the files compose already mounts.
+
+**Alternatives.** Helm was the obvious one and it buys nothing here: one environment (kind) is what CI
+proves and the second (`full`) is a patch away, so the templating, the values files and the release
+history would be machinery around two YAML documents. Duplicating the realm, the init script and the
+dashboard JSON into ConfigMaps inside `deploy/k8s` was the other temptation: it renders with a plain
+`kubectl kustomize` and no script, but it puts two copies of a file that changes into the repository, and
+the copy that stops being updated is the one nobody reads. Kustomize's own `configMapGenerator` cannot
+reach outside its directory without switching the load restrictor off, which is a flag every caller would
+have to remember.
+
+**Reason.** The rule the repository already follows is that a file lives in one place and the tooling
+points at it (`deploy/docker-compose.yml` mounts `deploy/keycloak/shop-realm.json`). Two idempotent
+scripts keep that true for the cluster, and `kubectl apply -k` stays a command anybody can run.
+
+**Consequence.** `kubectl apply -k deploy/k8s/overlays/kind` on its own starts every pod, and two of them
+wait for a ConfigMap that a script creates; `scripts/k8s-up.sh` runs the scripts first and says so. A
+`check-k8s.sh` cross-check fails the build when a manifest mounts a ConfigMap nothing creates, which is
+what keeps the two halves honest.
