@@ -1,0 +1,114 @@
+# The Kubernetes side of the stack (docs/KUBERNETES.md), verified the way the compose side is: the
+# manifests are rendered and schema-validated on every change to them, and the same change is applied
+# to a real cluster - kind, on this runner - where the repository's own smoke test has to pass.
+#
+#   gh workflow run k8s.yml
+#
+# Two jobs on purpose: `render` fails in a minute on a typo, and `kind` costs twenty because it builds
+# eight images and starts twenty pods. Neither replaces Gate A or Gate B - those still describe the
+# compose stack (docs/TESTING.md section 2) - and this does not run on every push to a source file,
+# only when the cluster manifests or the scripts that feed them change.
+
+name: k8s
+
+on:
+  push:
+    paths:
+      - "deploy/k8s/**"
+      - "deploy/otel/**"
+      - "deploy/prometheus/**"
+      - "deploy/tempo/**"
+      - "deploy/loki/**"
+      - "deploy/grafana/**"
+      - "deploy/keycloak/**"
+      - "deploy/postgres/init/**"
+      - "deploy/rabbitmq/**"
+      - "deploy/ollama/**"
+      - "scripts/k8s-*.sh"
+      - "scripts/k8s-references.py"
+      - "scripts/check-k8s.sh"
+      - ".github/workflows/k8s.yml"
+  pull_request:
+    paths:
+      - "deploy/k8s/**"
+      - "scripts/k8s-*.sh"
+      - "scripts/check-k8s.sh"
+      - ".github/workflows/k8s.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k8s-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: render and validate the manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install kustomize and kubeconform
+        run: |
+          set -euo pipefail
+          curl -sSfL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.8.3/kustomize_v5.8.3_linux_amd64.tar.gz" |
+            tar xz -C /usr/local/bin kustomize
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz" |
+            tar xz -C /usr/local/bin kubeconform
+          kustomize version
+          kubeconform -v
+
+      - name: Render every overlay and cross-check its references
+        run: ./scripts/check-k8s.sh
+
+  kind:
+    name: the stack on a kind cluster
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install kubectl and kind
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.33.0/bin/linux/amd64/kubectl"
+          chmod +x /usr/local/bin/kubectl
+          curl -sSfL -o /usr/local/bin/kind "https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64"
+          chmod +x /usr/local/bin/kind
+          kubectl version --client
+          kind version
+
+      - name: Build the images, create the cluster, apply and wait
+        run: |
+          set -euo pipefail
+          # The dev defaults of deploy/.env.example are what every gate uses; the Secret is built from
+          # this file and never from git.
+          cp deploy/.env.example deploy/.env
+          ./scripts/k8s-up.sh --kind
+          # The images are in the node now; the layer cache behind them is worth gigabytes and the
+          # runner has to keep pods alive on what is left.
+          docker builder prune -af >/dev/null 2>&1 || true
+
+      - name: The smoke test, through the gateway, on the cluster
+        run: ./scripts/k8s-verify.sh
+
+      - name: Say what the cluster looked like when it failed
+        if: failure()
+        run: |
+          set -uo pipefail
+          kubectl get pods --namespace shop -o wide 2>&1 | tail -n 40
+          kubectl get events --namespace shop --sort-by=.lastTimestamp 2>&1 | tail -n 30
+          for pod in $(kubectl get pods --namespace shop -o name 2>/dev/null | head -n 8); do
+            message=$(kubectl logs --namespace shop "$pod" --all-containers --tail=20 2>&1 | tail -n 12 | tr '\n' '|')
+            echo "::error title=log ${pod}::${message:0:900}"
+          done
+          echo "::error title=not ready::$(kubectl get pods --namespace shop -o wide --no-headers 2>&1 | awk '$2 != "1/1" && $3 != "Completed" {printf \"%s=%s/%s \", $1, $2, $4}' | tr '\n' ' ')"
+
+      - name: Tear the cluster down
+        if: always()
+        run: ./scripts/k8s-down.sh --kind
