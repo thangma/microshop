@@ -139,9 +139,9 @@ Task format: `[ ] Pn.m title` then what to deliver and `Verify:`.
 
 ## Phase 9 - Hardening and handover
 
-- [ ] **P9.1 Resilience review.** Confirm retry/dead-letter policy, bounded retries, DLQ visible in dashboards; add a runbook section "how to replay a dead-lettered message".
-- [ ] **P9.2 Documentation.** `README.md` (quick start for infra mode and full mode, URLs and dev credentials, minimal mode for small machines), `docs/RUNBOOK.md` (troubleshooting from INFRA gotchas), `docs/DECISIONS.md` (ADR-lite for deviations recorded in QUESTIONS.md).
-- [ ] **P9.3 Clean-room run.** From a fresh clone: `cp deploy/.env.example deploy/.env`, full stack up with all profiles, `./scripts/verify.sh` green, then `down -v`.
+- [x] **P9.1 Resilience review.** Confirm retry/dead-letter policy, bounded retries, DLQ visible in dashboards; add a runbook section "how to replay a dead-lettered message".
+- [x] **P9.2 Documentation.** `README.md` (quick start for infra mode and full mode, URLs and dev credentials, minimal mode for small machines), `docs/RUNBOOK.md` (troubleshooting from INFRA gotchas), `docs/DECISIONS.md` (ADR-lite for deviations recorded in QUESTIONS.md).
+- [x] **P9.3 Clean-room run.** From a fresh clone: `cp deploy/.env.example deploy/.env`, full stack up with all profiles, `./scripts/verify.sh` green, then `down -v`.
   Verify: the run above, with `verify-status.json` verdict `pass`.
 
 **Gate 9 (final):** clean-room run green and all scenarios S1 to S10 pass.

@@ -321,3 +321,27 @@ behind the dead-letter panel, which is what turned a plausible dashboard into a 
 must reach an existing node; the file is read at start, so `docker compose ... up -d rabbitmq` is
 enough. And `int i = 0;` is not what the formatter wants: `dotnet format` reports IDE0007 as an error
 under this repository's `.editorconfig`, so the retry arithmetic uses `var` like the rest of `src/`.
+
+## Q31 - The vhost outage S7 creates takes the listeners down too (P9.1, phase-9 gate)
+
+**Decision.** S7 still runs the outage by emptying the application user's vhost permissions, and after
+the restore it waits for the `ordering` queue to report a consumer again, then gives the sender a nudge
+publish, polling the order in twenty-second slices for three minutes.
+
+**Alternatives.** Killing the container stayed rejected (Q17: RabbitMQ did not come back inside a
+minute). Making the assertion "the message is somewhere" instead of "the order completes" would have
+weakened the scenario into a tautology. Simply raising the deadline was the third attempt, and it did
+not help: the test failed three runs in a row at 90 s, then again at 150 s, which is what showed the
+problem was not patience.
+
+**Reason.** Revoking the permissions closes the application's channels, and Wolverine's *listeners* are
+on those channels: while they are down, a message the outbox publishes sits in the queue with nobody
+reading it, and from the HTTP side that is indistinguishable from a message that was never delivered.
+The host log said so and nothing else did - "Unexpected channel shutdown for RabbitMqSender ... Wolverine
+will attempt to restart" - and the two are only distinguishable from the broker's own view.
+
+**Consequence.** The test now asserts the recovery instead of racing it, and a failure starts with what
+the durability tables hold (envelopes waiting, envelopes abandoned), the consumer count and the queue
+states, because a CI annotation is truncated at the end and those three cases need three different
+fixes. The scenario's meaning is unchanged: the outage happens, the order completes afterwards, the
+stock drops and the cart empties.
