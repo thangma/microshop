@@ -467,3 +467,25 @@ manifest rules) to where they cost seconds.
 behaviour and is visible in the Actions tab; `main` is exempt so the record of what shipped always
 finishes. `prepush.sh` reports a missing toolchain as `SKIPPED` with the reason rather than as a pass, so a
 laptop without the .NET SDK still knows what it did not check.
+
+## Q37 - The gateway's host port is a variable, because someone already needed it to be (P10.5, follow-up)
+
+**Decision.** `deploy/docker-compose.yml` publishes the gateway on `${GATEWAY_PORT:-8080}:8080`,
+`deploy/.env.example` declares `GATEWAY_PORT=8080`, and `scripts/smoke.sh` resolves its target as
+`GATEWAY_URL`, then `GATEWAY_PORT` from the environment or `deploy/.env`, then 8080.
+
+**Alternatives.** Editing the compose line to `8081:8080` and leaving it - which is what happened first, in
+a commit on `main` - moves a local preference into the file every other machine reads: `scripts/smoke.sh`,
+Gate B and the README all say 8080, so the gate that runs the smoke test would have gone red on a machine
+where 8080 is free. Making every script discover the port from `docker compose port gateway 8080` was the
+other option: it is exact, and it needs a running stack before the script that checks the stack can start.
+
+**Reason.** One port is enough. The gateway is the only published port this project's own tooling dials -
+the storefront and the BFFs are reached through it, the datastores are reached by containers - so making
+exactly that one configurable covers the real case (a busy 8080) without turning every documented URL into
+a variable.
+
+**Consequence.** A machine that wants 8081 puts it in the git-ignored `deploy/.env`; the committed
+`.env.example` stays 8080 so `docs/INFRA.md`, the README and the gates keep agreeing. `GATEWAY_URL` still
+overrides everything, which is what `scripts/k8s-verify.sh` and Gate B rely on when they point the same
+script at a port-forward.

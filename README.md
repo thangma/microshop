@@ -117,7 +117,7 @@ smoke test on a real one.
 | What | URL | Sign in |
 |---|---|---|
 | Storefront | <http://localhost:3000> | `alice` / `alice` (customer), `admin` / `admin` (admin + customer) |
-| Gateway (the only API entry point) | <http://localhost:8080> | Bearer token from Keycloak |
+| Gateway (the only API entry point) | <http://localhost:8080>, or `GATEWAY_PORT` | Bearer token from Keycloak |
 | BFF for the web app / for mobile | <http://localhost:5101>, <http://localhost:5102> | - |
 | Core, Payment, Search, Recommendation | <http://localhost:5100>, 5103, 5104, 5105 | - |
 | Keycloak | <http://localhost:8180> | `admin` / `shop-dev-keycloak-admin` |
@@ -129,6 +129,9 @@ smoke test on a real one.
 | Tempo / Loki (behind Grafana usually) | <http://localhost:3200>, <http://localhost:3100> | - |
 
 The passwords are the dev values in `deploy/.env.example`; change them in `deploy/.env` if you like.
+The gateway is the one port whose host side is a setting - `GATEWAY_PORT` in `deploy/.env`, default 8080 -
+because it is the only one this project's own scripts dial: `scripts/smoke.sh` follows it, and a busy 8080
+costs a line in that file rather than a patch to `deploy/docker-compose.yml`.
 A token for `curl` is one command: `./scripts/get-token.sh alice` prints one, and
 `./scripts/get-token.sh admin` prints one with the `admin` role.
 
