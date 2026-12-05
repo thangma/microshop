@@ -414,3 +414,31 @@ full-profile command stays one paragraph away, with its cost stated.
 the path the phase gates run - Gate B uses every profile. The document says so where it matters, and the
 "what this demo does not have" section lists the mock payment, the missing e-mail and shipping, the single
 machine and the published dev credentials, because a demo that hides those teaches the wrong thing.
+
+## Q35 - What a cluster can teach in five seconds (Gate 10, follow-up)
+
+**Decision.** `scripts/k8s-policy.py` runs inside `scripts/check-k8s.sh` and refuses four things before a
+cluster is involved: `runAsNonRoot` on a pod whose image declares no `USER` and names no `runAsUser`; a CPU
+request total the node cannot schedule (less 400m for the cluster's own pods, `K8S_NODE_CPU` override); a
+`Job` that holds database credentials without a `migrate` init container; and a container built from this
+repository with a liveness probe and no `startupProbe`. It carries its own YAML reader, ~200 lines, because
+the machine that has to run it before a push may not have PyYAML.
+
+**Alternatives.** Adding rules to `kubeconform`'s schema validation was the first thought and it cannot
+work: every one of the four is a cross-document or cross-file statement (a manifest plus a Dockerfile, a
+sum over all pods, a Job plus core's init container) and a schema sees one document. Running the replay
+that proves the rules - `git show` of the broken revisions - inside CI was the second: it would check that
+the checker still works by parsing files that no longer exist on disk except through git, which is a test
+of git. It was done once by hand instead, and the numbers are in `docs/KUBERNETES.md` section 7.
+
+**Reason.** Three of the four defects that cost a red cluster run were visible without a cluster; the
+render job runs in five seconds and the cluster job in seven minutes. The check is worth exactly that
+difference, and it is cheap to add another rule the next time a run teaches one - which is the real point:
+the lessons stop being prose in a troubleshooting section and become assertions.
+
+**Consequence.** The budget rule compares a total against a node and a scheduler bins pods one by one, so
+fragmentation still needs the cluster; the document says so rather than implying the render job makes the
+cluster job redundant. The parser handles the subset kustomize emits (block and flow collections, quoted
+scalars, literal blocks, anchors) and says so; it was verified against PyYAML on all 31 files under
+`deploy/k8s`, which is what keeps a home-grown reader honest.
+
