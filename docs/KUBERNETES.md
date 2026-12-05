@@ -137,7 +137,25 @@ expands is produced by `shop-config` or the Secret, that every ConfigMap a pod m
 `scripts/k8s-config.sh` creates, and that every `envFrom` reference exists
 (`scripts/k8s-references.py`).
 
-`.github/workflows/k8s.yml` runs that check on every change to the manifests, and then the honest half:
+The fourth question is the one the cluster asked first, and it needs no cluster to answer
+(`scripts/k8s-policy.py`, five seconds):
+
+| Rule | What it refuses | Where it came from |
+|---|---|---|
+| a user | a pod with `runAsNonRoot` whose image declares no `USER` and whose pod names no `runAsUser`; the kubelet answers `CreateContainerConfigError` | the storefront pod, run 47069289474 |
+| a budget | CPU *requests* totalling more than the node offers, less 400m for the cluster's own pods (`K8S_NODE_CPU` overrides the runner's 4 vCPU) | the `Pending` pods before `60494e8` |
+| an order | a `Job` that holds database credentials and runs no `migrate` init container, so it races core's migration | `shop-seed` retrying twice, run 47069289474 |
+| a start | a container built from this repository with a liveness probe and no `startupProbe`, which restarts a host that is still building its EF model | the restarting hosts before `60494e8` |
+
+Each rule was checked against the revision that broke it: `git show 60494e8^:deploy/k8s/base/core.yaml`
+fails the start rule, the pre-fix storefront and seed Job fail theirs, and `K8S_NODE_CPU=2` fails the
+revision before `60494e8` on the budget (1720m requested against 1600m) while the current tree passes it
+with 605m. What the budget cannot see is fragmentation: it compares a total against a node, and a
+scheduler bins pods one by one, so the cluster run stays the only proof that a rollout fits.
+
+`.github/workflows/k8s.yml` runs that check on every change to the manifests - the render job is seconds
+and catches everything above, so a defect that needs no cluster never costs a cluster run - and then the
+honest half:
 a kind cluster on a runner, the images built and loaded, the overlay applied, the smoke test run
 through the gateway, and the cluster deleted afterwards. It is not part of Gate A or Gate B - those
 describe compose - but it is the only evidence that these manifests run.

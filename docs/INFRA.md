@@ -13,6 +13,11 @@ Each app listens on the port from the table below in both modes (`ASPNETCORE_URL
 
 | Service | Image (pin exact tag; record below) | Host port | Profile | Healthcheck |
 |---|---|---|---|---|
+
+The gateway's host port is the only published port this project's own tooling dials, so it is the one
+that is a variable: `GATEWAY_PORT` in `deploy/.env` (`deploy/.env.example` shows it at 8080), and
+`scripts/smoke.sh` follows it - an exported `GATEWAY_URL` still wins, which is how Gate B points the
+script at a port-forward. A busy 8080 is a line in `deploy/.env`, not a patch to the compose file.
 | postgres | `pgvector/pgvector` (PostgreSQL 17) | 5432 | core | `pg_isready -U postgres` |
 | redis | `redis` (7.x alpine) | 6379 | core | `redis-cli ping` |
 | rabbitmq | `rabbitmq` (4.x management) | 5672, 15672 | core | `rabbitmq-diagnostics -q ping` |
@@ -24,7 +29,7 @@ Each app listens on the port from the table below in both modes (`ASPNETCORE_URL
 | tempo | `grafana/tempo` | 3200 | obs | `/ready` |
 | loki | `grafana/loki` | 3100 | obs | `/ready` |
 | grafana | `grafana/grafana` | 3001 (container 3000) | obs | `/api/health` |
-| gateway | built from `src/Shop.Gateway` | 8080 | apps | `/health/ready` |
+| gateway | built from `src/Shop.Gateway` | `GATEWAY_PORT`, default 8080 (container 8080) | apps | `/health/ready` |
 | core | built from `src/Shop.Core` | 5100 | apps | `/health/ready` |
 | bff-web | built from `src/Shop.Bff.Web` | 5101 | apps | `/health/ready` |
 | bff-mobile | built from `src/Shop.Bff.Mobile` | 5102 | apps | `/health/ready` |

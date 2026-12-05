@@ -117,7 +117,7 @@ smoke test on a real one.
 | What | URL | Sign in |
 |---|---|---|
 | Storefront | <http://localhost:3000> | `alice` / `alice` (customer), `admin` / `admin` (admin + customer) |
-| Gateway (the only API entry point) | <http://localhost:8080> | Bearer token from Keycloak |
+| Gateway (the only API entry point) | <http://localhost:8080>, or `GATEWAY_PORT` | Bearer token from Keycloak |
 | BFF for the web app / for mobile | <http://localhost:5101>, <http://localhost:5102> | - |
 | Core, Payment, Search, Recommendation | <http://localhost:5100>, 5103, 5104, 5105 | - |
 | Keycloak | <http://localhost:8180> | `admin` / `shop-dev-keycloak-admin` |
@@ -129,6 +129,9 @@ smoke test on a real one.
 | Tempo / Loki (behind Grafana usually) | <http://localhost:3200>, <http://localhost:3100> | - |
 
 The passwords are the dev values in `deploy/.env.example`; change them in `deploy/.env` if you like.
+The gateway is the one port whose host side is a setting - `GATEWAY_PORT` in `deploy/.env`, default 8080 -
+because it is the only one this project's own scripts dial: `scripts/smoke.sh` follows it, and a busy 8080
+costs a line in that file rather than a patch to `deploy/docker-compose.yml`.
 A token for `curl` is one command: `./scripts/get-token.sh alice` prints one, and
 `./scripts/get-token.sh admin` prints one with the `admin` role.
 
@@ -138,7 +141,12 @@ A token for `curl` is one command: `./scripts/get-token.sh alice` prints one, an
 ./scripts/verify.sh                     # both gates for the highest phase in progress
 ./scripts/verify.sh --phase 9           # the final gate: everything
 ./scripts/verify.sh --gate A            # static and in-process only (no Docker runtime)
+./scripts/prepush.sh                    # the cheap half before a push: Gate A + the manifest rules
 ```
+
+`scripts/prepush.sh` is not a gate - it never closes a phase - but it is what keeps a pipeline from
+being the first thing that reads your code: four minutes of build, formatter and tests, five seconds of
+manifest rules, and `--install` puts it in `.git/hooks/pre-push`.
 
 Gate A is the build, the formatter, the unit/integration/architecture tests, the banned-package and
 compose-config checks; Gate B starts the stack and checks identity, the broker, the database

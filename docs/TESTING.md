@@ -107,6 +107,22 @@ once by the smoke script in Gate B, once by the xUnit facts a reader can run by 
 
 - Reviewers, CI and any supervising process read this file; never write it by hand. The file must be reproducible by re-running the same command, whatever agent or harness produced it.
 
+### 3b. `scripts/prepush.sh` - the cheap half, before a push
+
+```bash
+./scripts/prepush.sh              # Gate A and the manifest check
+./scripts/prepush.sh --install    # and install it as .git/hooks/pre-push
+```
+
+Not a gate. It never closes a phase, it writes no `verify-status.json`, and its green is not evidence for
+`docs/PLAN.md` - it exists so that the failures a pipeline would find are found first: the solution builds,
+the formatter is quiet, the tests pass (`verify.sh --gate A`), and the manifests still hold the four rules
+`scripts/k8s-policy.py` encodes. Gate B, the cluster job and the clean-room run stay where they are.
+
+Because it is not a gate it also does not inherit the gates' rule that a missing tool is a failure: a
+laptop without the .NET SDK, or without `kustomize`, gets `SKIPPED` and the reason, and the summary says
+how many checks did not happen. What it must never do is report a check it did not run as a pass.
+
 ## 4. Test levels
 
 | Level | Scope | Tools |

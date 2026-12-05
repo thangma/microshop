@@ -414,3 +414,78 @@ full-profile command stays one paragraph away, with its cost stated.
 the path the phase gates run - Gate B uses every profile. The document says so where it matters, and the
 "what this demo does not have" section lists the mock payment, the missing e-mail and shipping, the single
 machine and the published dev credentials, because a demo that hides those teaches the wrong thing.
+
+## Q35 - What a cluster can teach in five seconds (Gate 10, follow-up)
+
+**Decision.** `scripts/k8s-policy.py` runs inside `scripts/check-k8s.sh` and refuses four things before a
+cluster is involved: `runAsNonRoot` on a pod whose image declares no `USER` and names no `runAsUser`; a CPU
+request total the node cannot schedule (less 400m for the cluster's own pods, `K8S_NODE_CPU` override); a
+`Job` that holds database credentials without a `migrate` init container; and a container built from this
+repository with a liveness probe and no `startupProbe`. It carries its own YAML reader, ~200 lines, because
+the machine that has to run it before a push may not have PyYAML.
+
+**Alternatives.** Adding rules to `kubeconform`'s schema validation was the first thought and it cannot
+work: every one of the four is a cross-document or cross-file statement (a manifest plus a Dockerfile, a
+sum over all pods, a Job plus core's init container) and a schema sees one document. Running the replay
+that proves the rules - `git show` of the broken revisions - inside CI was the second: it would check that
+the checker still works by parsing files that no longer exist on disk except through git, which is a test
+of git. It was done once by hand instead, and the numbers are in `docs/KUBERNETES.md` section 7.
+
+**Reason.** Three of the four defects that cost a red cluster run were visible without a cluster; the
+render job runs in five seconds and the cluster job in seven minutes. The check is worth exactly that
+difference, and it is cheap to add another rule the next time a run teaches one - which is the real point:
+the lessons stop being prose in a troubleshooting section and become assertions.
+
+**Consequence.** The budget rule compares a total against a node and a scheduler bins pods one by one, so
+fragmentation still needs the cluster; the document says so rather than implying the render job makes the
+cluster job redundant. The parser handles the subset kustomize emits (block and flow collections, quoted
+scalars, literal blocks, anchors) and says so; it was verified against PyYAML on all 31 files under
+`deploy/k8s`, which is what keeps a home-grown reader honest.
+
+
+## Q36 - One run per branch, and the cheap checks before a push (process)
+
+**Decision.** Three workflows key their concurrency on the branch (`${{ github.head_ref || github.ref_name }}`)
+instead of the ref, `cancel-in-progress` is off on `main`, and `scripts/prepush.sh` runs Gate A plus the
+manifest check before a push (installable as a pre-push hook). `AGENTS.md` gains a section that states the
+cost of the loop and the four rules that follow from it.
+
+**Alternatives.** Leaving the loop as it was and accepting the bill: one day of phase work cost 51 runs,
+378 minutes and 23 red runs, with ten commits running the same workflow twice (33 and 35 minutes of
+duplicate cluster work on two of them) because a push is `refs/heads/x` and a pull request is
+`refs/pull/N/merge`, so `cancel-in-progress` never saw them as the same work. Making the cluster job run
+only on a ready pull request was the other option and it is a real one - it halves the gate's surface -
+but it trades coverage for minutes, and this repository's rule is that verification is not weakened for
+convenience.
+
+**Reason.** Duplicate runs are pure waste, a cancelled superseded run is not; a missing local check is what
+turns a pipeline into a linter. Keying on the branch removes the duplication without removing a single
+assertion, and the pre-push script moves the failures that need no cluster (compiler, formatter, tests,
+manifest rules) to where they cost seconds.
+
+**Consequence.** A push to a branch that is already running cancels the older run, which is the intended
+behaviour and is visible in the Actions tab; `main` is exempt so the record of what shipped always
+finishes. `prepush.sh` reports a missing toolchain as `SKIPPED` with the reason rather than as a pass, so a
+laptop without the .NET SDK still knows what it did not check.
+
+## Q37 - The gateway's host port is a variable, because someone already needed it to be (P10.5, follow-up)
+
+**Decision.** `deploy/docker-compose.yml` publishes the gateway on `${GATEWAY_PORT:-8080}:8080`,
+`deploy/.env.example` declares `GATEWAY_PORT=8080`, and `scripts/smoke.sh` resolves its target as
+`GATEWAY_URL`, then `GATEWAY_PORT` from the environment or `deploy/.env`, then 8080.
+
+**Alternatives.** Editing the compose line to `8081:8080` and leaving it - which is what happened first, in
+a commit on `main` - moves a local preference into the file every other machine reads: `scripts/smoke.sh`,
+Gate B and the README all say 8080, so the gate that runs the smoke test would have gone red on a machine
+where 8080 is free. Making every script discover the port from `docker compose port gateway 8080` was the
+other option: it is exact, and it needs a running stack before the script that checks the stack can start.
+
+**Reason.** One port is enough. The gateway is the only published port this project's own tooling dials -
+the storefront and the BFFs are reached through it, the datastores are reached by containers - so making
+exactly that one configurable covers the real case (a busy 8080) without turning every documented URL into
+a variable.
+
+**Consequence.** A machine that wants 8081 puts it in the git-ignored `deploy/.env`; the committed
+`.env.example` stays 8080 so `docs/INFRA.md`, the README and the gates keep agreeing. `GATEWAY_URL` still
+overrides everything, which is what `scripts/k8s-verify.sh` and Gate B rely on when they point the same
+script at a port-forward.

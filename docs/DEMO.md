@@ -190,7 +190,7 @@ docker compose -f deploy/docker-compose.yml \
 | `up --wait` returns non-zero naming a container | that container's healthcheck failed | `docker compose ... logs --tail=50 <service>`; `docs/RUNBOOK.md` section 3 |
 | The shop loads but panels say `503 downstream-unavailable` | Core is still warming up (EF model, first Redis connection) and the BFF's 5 s timeout expired | wait ten seconds and reload; `docs/QUESTIONS.md` Q26 |
 | Order stays **Pending**, never settles | a message nobody consumes - the outbox or a queue | `./scripts/stack-state.sh` says which queue has no consumer; `docs/RUNBOOK.md` section 4 |
-| Port already in use (`bind: address already in use`) | something else owns 3000, 8080, 8180, 5432, 6379 or 5672 | stop it, or remap the port in `deploy/docker-compose.yml` |
+| Port already in use (`bind: address already in use`) | something else owns 3000, 8080, 8180, 5432, 6379 or 5672 | stop it; for the gateway add `GATEWAY_PORT=8081` to `deploy/.env` and `scripts/smoke.sh` follows it |
 | `no space left on device` | Docker's disk image is full | `docker system prune -a --volumes` and give Docker more disk |
 | OpenSearch dies seconds after start | `vm.max_map_count` too low - **full mode only** | `sudo sysctl -w vm.max_map_count=262144` |
 | Grafana is empty | the trace takes a moment to flush, or you are on the wrong time range | wait ~10 s, widen to "last 15 minutes"; `docs/RUNBOOK.md` section 5 |

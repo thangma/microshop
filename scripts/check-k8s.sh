@@ -3,16 +3,20 @@
 #
 #   ./scripts/check-k8s.sh
 #
-# Three questions, all answered without a cluster:
+# Four questions, all answered without a cluster:
 #   1. does kustomize render each overlay, and is every document a valid object of that Kubernetes
 #      version (kubeconform, strict: unknown fields are errors)?
 #   2. does every value a pod references exist - `$(POSTGRES_DB)` comes from the Secret,
 #      `$(KC_HOSTNAME)` from the ConfigMap, and nothing is referenced that neither defines?
 #   3. is every ConfigMap a pod mounts one this repository creates (scripts/k8s-config.sh), so an
 #      overlay cannot mount a name that will never exist?
+#   4. do the four things a live cluster told us the hard way still hold (scripts/k8s-policy.py): a
+#      pod that sets `runAsNonRoot` and runs an image with no user, a CPU request total the node cannot
+#      schedule, a Job that writes the database without migrating first, and a host whose liveness
+#      probe counts before it can answer.
 #
 # Needs `kustomize` (or `kubectl`) and `kubeconform` on PATH; `.github/workflows/k8s.yml` installs both.
-# Exit code 1 on the first overlay that fails any of the three.
+# Exit code 1 if any overlay fails any question.
 
 set -euo pipefail
 
@@ -42,3 +46,6 @@ done
 
 printf -- '-- cross-checking the references of the rendered manifests\n'
 python3 "$ROOT/scripts/k8s-references.py" "$ROOT" "$WORK/kind.yaml" "$WORK/full.yaml"
+
+printf -- '-- holding the rendered manifests to what the cluster already taught this repository\n'
+python3 "$ROOT/scripts/k8s-policy.py" "$ROOT" "$WORK/kind.yaml" "$WORK/full.yaml"

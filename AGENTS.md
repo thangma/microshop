@@ -44,6 +44,28 @@ The loop is the same in every harness: read the specs, take one task, prove it, 
 6. At the end of a phase run `./scripts/verify.sh` (both gates). Only a green run closes the phase.
 7. Keep progress visible in files: touch something under `docs/` or `src/` at least every few minutes of real work, and write the `docs/PROGRESS.md` line as you go rather than at the end. Long silent stretches look like a stall to supervisors, reviewers and CI watchers, whatever the harness is.
 
+### The loop costs what you feed it
+
+A pipeline is a verification tool, not a development environment. It is the most expensive way to learn
+that something does not compile, and the bill is paid in wall-clock time: one day of phase work on this
+repository produced 51 runs, 378 minutes of pipeline, and 45% of them red - several of them the same
+commit run twice because a push and a pull request are two refs (`docs/QUESTIONS.md` Q36).
+
+- **Run the cheapest check that can fail first.** `scripts/verify.sh --gate A` (about four minutes: build,
+  formatter, tests, architecture rules) and `scripts/check-k8s.sh` (five seconds: render, schema,
+  references, and the four rules a live cluster taught this repository). `scripts/prepush.sh` runs both;
+  `scripts/prepush.sh --install` puts it in `.git/hooks/pre-push`.
+- **One push per task.** Batch the work, keep the commit small, and push when the cheap checks are green.
+  Gate B and the cluster gate are the phase's proof, not a linter you poll.
+- **Never dispatch a run that already exists.** `gh run list --commit "$(git rev-parse HEAD)"` answers it;
+  re-running a green run on the same commit buys nothing.
+- **Read the verdict, not the scrollback.** Both gates write `verify-status.json` and republish failures as
+  check-run annotations (`docs/TESTING.md` section 6) - that is what a harness that cannot download logs
+  should read.
+- **When CI is the only machine that can run something**, say so in `docs/PROGRESS.md` and make each run
+  answer more than one question; do not spend a fifteen-minute cluster run on a question a grep could have
+  answered.
+
 If a requirement is ambiguous or two docs disagree: pick the simplest option that respects the rules below, record it in `docs/QUESTIONS.md` (create if missing) as `decision | alternatives | reason`, and keep going. Stop and wait only for items marked **BLOCKER** in `docs/PLAN.md`, or when a capability you need is genuinely unavailable (say exactly what is missing, do not guess around it).
 
 ## Non-negotiable rules

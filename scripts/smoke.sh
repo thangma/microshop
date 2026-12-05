@@ -16,7 +16,14 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-GATEWAY_URL="${GATEWAY_URL:-http://localhost:8080}"
+# The gateway's host port is `GATEWAY_PORT` in deploy/.env (deploy/docker-compose.yml maps it to the
+# container's 8080), so a machine where 8080 was taken does not need GATEWAY_URL exported by hand. An
+# explicit GATEWAY_URL still wins: it is how Gate B points this script at a port-forward.
+gateway_port="${GATEWAY_PORT:-}"
+if [[ -z "$gateway_port" && -f "$ROOT/deploy/.env" ]]; then
+    gateway_port=$(sed -n 's/^GATEWAY_PORT=//p' "$ROOT/deploy/.env" | tail -1 | tr -d '\r')
+fi
+GATEWAY_URL="${GATEWAY_URL:-http://localhost:${gateway_port:-8080}}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:5103}"
 POLL_SECONDS="${POLL_SECONDS:-90}"
 POLL_INTERVAL="${POLL_INTERVAL:-1}"
