@@ -175,3 +175,21 @@ before its first step: *"The job was not started because recent account payments
 spending limit needs to be increased"* - the private repository's included compute had been spent by the
 phase gates. The repository was made public, where standard runners are free and unlimited, and the
 k8s run above is the first thing that started afterwards. Nothing in the code changed for it.
+
+**Follow-ups after Gate 10** - the first day of real use, and what it cost. None of them changes the gate,
+which stays Gate 10; each has its row in `docs/PROGRESS.md`.
+
+- [x] **P10.4 The cluster's lessons as checks.** `scripts/k8s-policy.py`, the fourth question of
+  `scripts/check-k8s.sh`: `runAsNonRoot` against an image with no `USER`, a CPU request total the node
+  cannot hold, a `Job` that writes the database without migrating first, and a repository host whose
+  liveness probe counts before it can answer. Three of the four defects that cost a red cluster run were
+  visible in the YAML; this is where they are caught now, in the render job, in five seconds.
+- [x] **P10.5 One run per branch.** The three workflows key `concurrency` on the branch instead of the ref,
+  with `cancel-in-progress` off on `main`. One commit had run `k8s` twice, 33 and 35 minutes, because a
+  push and a pull request are two refs.
+- [x] **P10.6 A push that has already run the cheap checks.** `scripts/prepush.sh` (Gate A plus the
+  manifest check, installable as a pre-push hook) and the `AGENTS.md` section that says why: 51 runs, 378
+  minutes and 23 red runs in one day is a pipeline used as a development environment.
+- [x] **P10.7 The gateway's host port as a setting.** `GATEWAY_PORT` in `deploy/.env`, followed by
+  `scripts/smoke.sh`, because a busy 8080 had been patched into the compose file that the smoke test and
+  Gate B both dial on 8080.
