@@ -442,3 +442,28 @@ cluster job redundant. The parser handles the subset kustomize emits (block and 
 scalars, literal blocks, anchors) and says so; it was verified against PyYAML on all 31 files under
 `deploy/k8s`, which is what keeps a home-grown reader honest.
 
+
+## Q36 - One run per branch, and the cheap checks before a push (process)
+
+**Decision.** Three workflows key their concurrency on the branch (`${{ github.head_ref || github.ref_name }}`)
+instead of the ref, `cancel-in-progress` is off on `main`, and `scripts/prepush.sh` runs Gate A plus the
+manifest check before a push (installable as a pre-push hook). `AGENTS.md` gains a section that states the
+cost of the loop and the four rules that follow from it.
+
+**Alternatives.** Leaving the loop as it was and accepting the bill: one day of phase work cost 51 runs,
+378 minutes and 23 red runs, with ten commits running the same workflow twice (33 and 35 minutes of
+duplicate cluster work on two of them) because a push is `refs/heads/x` and a pull request is
+`refs/pull/N/merge`, so `cancel-in-progress` never saw them as the same work. Making the cluster job run
+only on a ready pull request was the other option and it is a real one - it halves the gate's surface -
+but it trades coverage for minutes, and this repository's rule is that verification is not weakened for
+convenience.
+
+**Reason.** Duplicate runs are pure waste, a cancelled superseded run is not; a missing local check is what
+turns a pipeline into a linter. Keying on the branch removes the duplication without removing a single
+assertion, and the pre-push script moves the failures that need no cluster (compiler, formatter, tests,
+manifest rules) to where they cost seconds.
+
+**Consequence.** A push to a branch that is already running cancels the older run, which is the intended
+behaviour and is visible in the Actions tab; `main` is exempt so the record of what shipped always
+finishes. `prepush.sh` reports a missing toolchain as `SKIPPED` with the reason rather than as a pass, so a
+laptop without the .NET SDK still knows what it did not check.

@@ -17,9 +17,14 @@ on:
 permissions:
   contents: read
 
+# One run per branch, not one per ref: a push and a pull_request for the same branch are the same
+# work, and `github.ref` gives them different groups (`refs/heads/x` and `refs/pull/N/merge`), which
+# is how the same commit once ran this workflow twice (docs/QUESTIONS.md Q36).
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.head_ref || github.ref_name }}
+  # Never cancel a run on main: a branch that is being pushed again is superseded work, but a
+  # commit on main is the record of what shipped and gets to finish.
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 jobs:
   gate-a:

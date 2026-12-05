@@ -39,9 +39,14 @@ on:
 permissions:
   contents: read
 
+# One run per branch, not one per ref (docs/QUESTIONS.md Q36): a push and a pull_request for the same
+# branch are the same work, and this workflow is minutes of image builds - 33 and 35 of them were
+# spent twice on one commit before the group was keyed on the branch.
 concurrency:
-  group: k8s-${{ github.ref }}
-  cancel-in-progress: true
+  group: k8s-${{ github.head_ref || github.ref_name }}
+  # Never cancel a run on main: a branch that is being pushed again is superseded work, but a
+  # commit on main is the record of what shipped and gets to finish.
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 jobs:
   render:
@@ -62,7 +67,7 @@ jobs:
           kustomize version
           kubeconform -v
 
-      - name: Render every overlay and cross-check its references
+      - name: Render every overlay, cross-check its references and the four cluster lessons
         run: ./scripts/check-k8s.sh
 
   kind:
