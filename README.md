@@ -138,7 +138,12 @@ A token for `curl` is one command: `./scripts/get-token.sh alice` prints one, an
 ./scripts/verify.sh                     # both gates for the highest phase in progress
 ./scripts/verify.sh --phase 9           # the final gate: everything
 ./scripts/verify.sh --gate A            # static and in-process only (no Docker runtime)
+./scripts/prepush.sh                    # the cheap half before a push: Gate A + the manifest rules
 ```
+
+`scripts/prepush.sh` is not a gate - it never closes a phase - but it is what keeps a pipeline from
+being the first thing that reads your code: four minutes of build, formatter and tests, five seconds of
+manifest rules, and `--install` puts it in `.git/hooks/pre-push`.
 
 Gate A is the build, the formatter, the unit/integration/architecture tests, the banned-package and
 compose-config checks; Gate B starts the stack and checks identity, the broker, the database
